@@ -13,7 +13,7 @@
   - **x86/64 剔除 `video-support`、`kmod-e1000`、`kmod-button-hotplug`**：无头软路由剔除桌面显卡用户态驱动、远古 PCI 千兆网卡驱动与 GPIO 按键模块。
   - **双平台内核与用户态全面 `-O2` 性能优先编译**：覆盖官方面向小闪存默认的 `-Os` 体积优先策略，统一启用 `CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y`，用户态统一 `-O2`。
 - **Linux 内核自主原生移植并跟进最新稳定版**：不等待 OpenWrt 官方滞后升级内核，自主移植并持续跟进 `kernel.org` 最新 Stable 内核（当前为 **Linux 7.3.8**）。完整叠加通用及子目标内核树（`target/linux/generic/*-7.3`、`target/linux/x86/{Makefile,config-7.3,patches-7.3,64/config-7.3}`、`target/linux/rockchip/{Makefile,patches-7.3,armv8/config-7.3}`、`include/kernel.mk`、`include/image.mk`、`package/kernel/linux/modules/`），并显式关闭未同步的新增无用符号 `CONFIG_MTD_SPLIT_EROFS_ROOT`。
-- **全部组件与 CI 依赖用最新**：用到的软件包、补丁与 GitHub Actions（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）均保持最新稳定版本。
+- **全部组件与 CI 依赖用最新**：用到的软件包、补丁与 GitHub Actions（`checkout@v7`、`cache/restore@v6` + `cache/save@v6`、`upload-artifact@v7`、`action-gh-release@v3`）均保持最新稳定版本。
 
 ---
 
@@ -97,7 +97,7 @@
   3. `make defconfig` 必须 0 `warning:` / `error:` / `recursive dependency` / `override` / `not found`。
   4. `make target/linux/prepare V=s` 必须 0 fuzz、0 rejection（精准匹配 `patch` / `patch-kernel.sh` 真实报错行）。
   5. 全部 GitHub Actions 使用最新 Node 24 原生大版本，0 运行时弃用警告。
-- **高并发 + 三层持久化缓存（均开启 `save-always: true`）**：
+- **高并发 + 三层持久化缓存（官方 `actions/cache/restore@v6` + `actions/cache/save@v6` 分离，`if: always()` + 非空/工具链就绪守卫，0 弃用警告）**：
   - 源码下载并发 `4 × vCPU`，工具链/内核/固件编译并发 `2 × vCPU`（失败自动回退 `-j1 V=s` 打印完整报错）。
   - 独立缓存 `openwrt/dl`（源码包）、`staging_dir/host + hostpkg + toolchain-*`（宿主工具与交叉工具链）、`openwrt/.ccache`（Linux 7.3.8 内核与全部软件包对象缓存，启用压缩），并拆分独立的 `Compile Linux 7.3.8 kernel` 步骤。
 

@@ -118,34 +118,34 @@ jobs:
           echo "OPENWRT_SHA=$(git -C openwrt rev-parse --short HEAD)" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
 
-      - name: Cache source downloads (dl)
-        uses: actions/cache@v6
+      - name: Restore source downloads cache (dl)
+        id: cache-dl
+        uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
           key: openwrt-7.3.8-${{ matrix.profile }}-dl-${{ env.OPENWRT_SHA }}-${{ hashFiles('configs/*.config', 'scripts/apply-kernel-7.3.sh') }}
           restore-keys: |
             openwrt-7.3.8-${{ matrix.profile }}-dl-
-          save-always: true
 
-      - name: Cache host tools & cross-toolchain
-        uses: actions/cache@v6
+      - name: Restore host tools & cross-toolchain cache
+        id: cache-toolchain
+        uses: actions/cache/restore@v6
         with:
           path: |
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: openwrt-7.3.8-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-${{ hashFiles('patches/990-tcp-bbrv3-linux-7.3.8.patch', 'scripts/apply-kernel-7.3.sh') }}
-          save-always: true
 
-      - name: Cache compiler objects (ccache · Kernel 7.3.8 + packages)
+      - name: Restore compiler objects cache (ccache · Kernel 7.3.8 + packages)
+        id: cache-ccache
         if: inputs.enable_ccache != false
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: openwrt/.ccache
           key: openwrt-7.3.8-${{ matrix.profile }}-ccache-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             openwrt-7.3.8-${{ matrix.profile }}-ccache-
-          save-always: true
 
       - name: Run diy-part1 & update feeds (0-warning audit)
         working-directory: openwrt
@@ -205,6 +205,7 @@ jobs:
           echo "Building tools & toolchain with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
           make tools/install -j"${BUILD_JOBS}" || make tools/install -j1 V=s
           make toolchain/install -j"${BUILD_JOBS}" || make toolchain/install -j1 V=s
+          touch /tmp/toolchain-ready
           make target/linux/prepare -j"${BUILD_JOBS}" V=s 2>&1 | tee ../kernel-prepare.log
           echo "=== Kernel Patch Audit ==="
           if grep -E "^(Hunk #[0-9]+ (FAILED|succeeded .*with fuzz)|[0-9]+ out of [0-9]+ hunks? FAILED|Patch failed|saving rejects to file)" ../kernel-prepare.log; then
@@ -269,3 +270,50 @@ jobs:
             firmware/*.img.gz
             firmware/SHA256SUMS.txt
             firmware/config.buildinfo
+
+      - name: Check cacheable paths
+        id: cache-ready
+        if: always()
+        run: |
+          if [ -d openwrt/dl ]; then
+            find openwrt/dl -type f -size -1024c -delete || true
+          fi
+          if [ -d openwrt/dl ] && [ -n "$(find openwrt/dl -mindepth 1 -print -quit 2>/dev/null)" ]; then
+            echo "dl=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dl=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f /tmp/toolchain-ready ] && [ -d openwrt/staging_dir/host ] && compgen -G "openwrt/staging_dir/toolchain-*" > /dev/null; then
+            echo "toolchain=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "toolchain=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -d openwrt/.ccache ] && [ -n "$(find openwrt/.ccache -mindepth 1 -print -quit 2>/dev/null)" ]; then
+            echo "ccache=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ccache=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save source downloads cache (dl)
+        if: always() && steps.cache-dl.outputs.cache-hit != 'true' && steps.cache-ready.outputs.dl == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: openwrt/dl
+          key: ${{ steps.cache-dl.outputs.cache-primary-key }}
+
+      - name: Save host tools & cross-toolchain cache
+        if: always() && steps.cache-toolchain.outputs.cache-hit != 'true' && steps.cache-ready.outputs.toolchain == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+          key: ${{ steps.cache-toolchain.outputs.cache-primary-key }}
+
+      - name: Save compiler objects cache (ccache · Kernel 7.3.8 + packages)
+        if: always() && inputs.enable_ccache != false && steps.cache-ccache.outputs.cache-hit != 'true' && steps.cache-ready.outputs.ccache == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.cache-ccache.outputs.cache-primary-key }}
