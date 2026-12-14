@@ -1,0 +1,133 @@
+name: Build Vanilla OpenWrt (x86_64 main)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lan_ip:
+        description: "默认管理口 LAN IP"
+        required: false
+        default: "192.168.1.1"
+      hostname:
+        description: "默认主机名"
+        required: false
+        default: "OpenWrt"
+      upload_release:
+        description: "构建完成后自动发布到 GitHub Releases"
+        type: boolean
+        default: true
+      enable_ccache:
+        description: "启用 ccache 加速后续编译"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          df -h
+          for dir in /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL; do
+            if [ -d "${dir}" ]; then
+              sudo find "${dir}" -mindepth 1 -delete || true
+              sudo rmdir "${dir}" || true
+            fi
+          done
+          sudo apt-get clean
+          df -h
+
+      - name: Install OpenWrt build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git \
+            libncurses-dev libssl-dev python3-setuptools \
+            rsync swig unzip zlib1g-dev file wget ccache zstd qemu-utils
+
+      - name: Clone official OpenWrt (main)
+        run: |
+          git clone --depth 1 --branch main https://github.com/openwrt/openwrt.git openwrt
+          echo "OPENWRT_SHA=$(git -C openwrt rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        if: inputs.enable_ccache != false
+        uses: actions/cache@v4
+        with:
+          path: openwrt/.ccache
+          key: openwrt-main-x86_64-ccache-${{ hashFiles('configs/x86_64.config') }}
+          restore-keys: |
+            openwrt-main-x86_64-ccache-
+
+      - name: Run diy-part1 & update feeds
+        working-directory: openwrt
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply diy-part2 & load x86_64 config
+        working-directory: openwrt
+        env:
+          OPENWRT_LAN_IP: ${{ inputs.lan_ip || '192.168.1.1' }}
+          OPENWRT_HOSTNAME: ${{ inputs.hostname || 'OpenWrt' }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
+          cp "$GITHUB_WORKSPACE/configs/x86_64.config" .config
+          if [ "${{ inputs.enable_ccache }}" != "false" ]; then
+            echo "CONFIG_CCACHE=y" >> .config
+          fi
+          make defconfig
+
+      - name: Download package sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec ls -l {} \; -delete
+
+      - name: Compile OpenWrt firmware
+        working-directory: openwrt
+        run: |
+          echo "Building with $(nproc) threads..."
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Collect firmware images
+        run: |
+          mkdir -p firmware
+          TARGET_DIR="openwrt/bin/targets/x86/64"
+          ls -lh "${TARGET_DIR}"
+          cp "${TARGET_DIR}"/*combined*.img.gz firmware/
+          cp "${TARGET_DIR}/sha256sums" firmware/ || true
+          cp "${TARGET_DIR}/config.buildinfo" firmware/ || true
+          (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
+          ls -lh firmware/
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-main-x86_64-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          path: firmware/
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: inputs.upload_release != false
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: openwrt-main-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: OpenWrt main (x86_64) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
+          body: |
+            - **源码分支**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
+            - **目标平台**：`x86/64`（同时包含 EFI 与 Legacy BIOS 镜像，SquashFS + Ext4）
+            - **默认管理口**：`http://${{ inputs.lan_ip || '192.168.1.1' }}`（初始无密码，首次登录请立即设置 root 密码）
+            - **内置组件**：官方 LuCI（含 HTTPS 与简体中文）、IPv6、Intel/Realtek/虚拟化常用网卡驱动、NVMe/USB 存储与扩容工具
+          files: |
+            firmware/*.img.gz
+            firmware/SHA256SUMS.txt
+            firmware/config.buildinfo
