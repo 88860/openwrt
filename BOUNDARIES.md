@@ -1,6 +1,6 @@
 # 项目边界与维护准则（BOUNDARIES）
 
-本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、内核原生移植、内核级硬件裁剪、现代 Linux 7.x 性能特调与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
+本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、内核原生移植、内核级硬件裁剪、全链路双栈与双栈 DNS、现代 Linux 7.x 性能特调、7×24 长期稳定性与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
 
 ---
 
@@ -34,11 +34,22 @@
     - 无 eMMC / USBDP / Type-C PD / USB Gadget（关闭 `PHY_ROCKCHIP_EMMC` / `PHY_ROCKCHIP_USBDP` / `TYPEC_FUSB302` / `USB_GADGET` / `USB_DWC3_IMX` / `USB_DWC3_DUAL_ROLE`，仅保留 `USB_DWC3_HOST=y`）
     - 无 Wi-Fi / 蓝牙 / 音视频 / 显示 / SATA / NVMe / 蜂窝 / PCIe 串口（软件包层与内核层全部剔除）
     - 精简冗余 LED 驱动与触发器（关闭 `INPUT_LEDS` / `LEDS_PWM` / `LEDS_SYSCON` / `LEDS_TRIGGER_CPU` / `LEDS_TRIGGER_PANIC` / `PHYLIB_LEDS`）
-  - **开启 `CONFIG_PCIEASPM_PERFORMANCE=y`**：彻底关闭双 RTL8125B PCIe 2.5G 网卡的 ASPM 节能休眠，避免唤醒延迟与偶发断流。
+  - **保留硬件看门狗（`DW_WATCHDOG`）并开启 `CONFIG_PCIEASPM_PERFORMANCE=y`**。
 
 ---
 
-## 3. 拥塞控制、防火墙与 FullCone NAT
+## 3. 全链路 IPv4/IPv6 双栈与双栈 DNS
+
+- **完整双栈组件**：内置 `ipv6helper`、`odhcp6c`、`odhcpd-ipv6only`、`luci-proto-ipv6`，以 **`dnsmasq-full`**（开启 `dhcpv6` + `dnssec` + `nftset`）替代精简版 `dnsmasq`。
+- **双栈网络与 RA/DHCPv6 下发**：
+  - LAN 默认分配 `/64` 公网前缀（`ip6assign=64`），WAN6 自动申请地址与前缀（`reqaddress=try`、`reqprefix=auto`），WAN 开启 `mtu_fix=1` 保障 PPPoE 双栈无 PMTU 黑洞。
+  - LAN 开启 RA + DHCPv6 混合下发（`ra=server`、`dhcpv6=server`、`ra_slaac=1`、`ra_default=1`、`ra_flags=managed-config other-config`、`dns_service=1`），`ra_lifetime=1800` 确保运营商换前缀时全终端快速切换不卡断。
+- **双栈 DNS 安全与完整性**：
+  - `filter_aaaa=0`（严禁过滤 AAAA 记录）、`cachesize=4096`、`localservice=1`（防公网 IPv6 DNS 放大攻击）、`rebind_protection=1`。
+
+---
+
+## 4. 拥塞控制、防火墙与 FullCone NAT
 
 - **内核原生 BBRv3**：同步官方 [`google/bbr`](https://github.com/google/bbr) `v3` 最新算法针对当前最新 Linux 内核的适配补丁直接编入内核（`CONFIG_TCP_CONG_BBR=y`、`CONFIG_DEFAULT_BBR=y`、`CONFIG_DEFAULT_TCP_CONG="bbr"`、`CONFIG_NET_SCH_FQ=y`、`CONFIG_DEFAULT_FQ=y`、`CONFIG_DEFAULT_NET_SCH="fq"`），开机内核期即生效 `bbr` + `fq`。
 - **纯 `firewall4` (`nftables`) 架构**：严格使用 OpenWrt 主线最新 `firewall4` (`nftables`)，**禁止回退 `iptables`/`fw3`，禁止引入 Shortcut-FE (SFE)**。
@@ -46,28 +57,30 @@
 
 ---
 
-## 4. 基于 Linux 7.3.8 新内核机制的大小包转发特调（拒绝 4.x/5.x 过时参数）
+## 5. 基于 Linux 7.3.8 新内核机制的大小包转发特调与 7×24 长期稳态加固
 
-- **内核编译期转发架构**：`CONFIG_PREEMPT_NONE=y`、`CONFIG_BPF_JIT=y` + `CONFIG_BPF_JIT_ALWAYS_ON=y`（加速 nftables/BPF 路径）、`CONFIG_NET_RX_BUSY_POLL=y`、`CONFIG_RPS=y`、`CONFIG_XPS=y`、`CONFIG_BQL=y`。
+- **内核编译期转发架构**：`CONFIG_PREEMPT_NONE=y`、`CONFIG_BPF_JIT=y` + `CONFIG_BPF_JIT_ALWAYS_ON=y`、`CONFIG_NET_RX_BUSY_POLL=y`、`CONFIG_RPS=y`、`CONFIG_XPS=y`、`CONFIG_BQL=y`。
 - **Linux 7.x 小包转发与协议栈调优**：
-  - `net.core.netdev_budget = 600`、`net.core.netdev_budget_usecs = 8000`、`net.core.dev_weight = 64`、`net.core.netdev_max_backlog = 16384`。
-  - **`net.core.gro_normal_batch = 16`**：批量提交 GRO 聚合包至协议栈，降低高 PPS 下的软中断与协议栈入口开销。
-  - **Conntrack 精确 4:1 哈希桶配比**：`nf_conntrack_max = 131072` 配合启动服务 `/etc/init.d/conntrack-tuning` 将 `/sys/module/nf_conntrack/parameters/hashsize` 设为 `32768`，避免高并发小包查表退化；仅当加载 `br_netfilter` 时关闭网桥 netfilter 钩子（零开机报错）。
-  - **大包与 2.5G/10G 缓冲**：16 MB `rmem_max`/`wmem_max`、`tcp_fastopen = 3`、`tcp_mtu_probing = 1`、`tcp_slow_start_after_idle = 0`、`tcp_fin_timeout = 15`（移除对纯转发无效的旧 `tcp_tw_reuse=1` 与本地 socket 专用的静态 RFS）。
-- **物理网卡热插拔深度调优（`ethtool-full`）**：自动拉满 RX/TX Ring Buffer、确保硬件校验和/SG/TSO/GSO/GRO 开启，并**自动关闭 EEE 节能以太网（`ethtool --set-eee <dev> eee off`）**，消除 2.5G 网卡低载小包唤醒抖动与断流。
+  - `netdev_budget = 600`、`netdev_budget_usecs = 8000`、`dev_weight = 64`、`gro_normal_batch = 16`、`netdev_max_backlog = 16384`。
+  - **按内存精确配比 Conntrack 4:1 哈希桶**：x86_64 为 `131072 / 32768`，R66S（兼顾 1GB/2GB 版本）为 `65536 / 16384`；按需关闭 `br_netfilter`（零无效路径报错）。
+- **7×24 长期不重启稳态红线**：
+  - **邻居表防溢出**：IPv4/IPv6 `gc_thresh1/2/3 = 512 / 2048 / 4096`，根治 IPv6 隐私扩展长期运行导致的 `ndisc_cache overflow` 断网。
+  - **内存与 DMA 保护**：`vm.min_free_kbytes = 16384`（保障 2.5G 网卡高速 DMA 分配永不因内存碎片失败）、`vm.dirty_ratio = 15` / `vm.dirty_background_ratio = 5`、`vm.oom_kill_allocating_task = 1`。
+  - **网卡稳态调优**：Ring Buffer 安全封顶 `<= 1024`（杜绝强拉最大值导致 DMA 耗尽或 TX hang）、关闭 2.5G EEE 节能、不强行覆盖驱动默认 `tso`。
+  - **故障自恢复与护卡**：`kernel.panic = 10`、`kernel.panic_on_oops = 1`、硬件 Watchdog 保持启用、固定 `128 KB` 内存环形日志不落盘（保护 TF 卡寿命、永不撑爆内存）。
 - **双平台多核调度**：
   - **R66S**：双 2.5G 精确 SMP 硬中断绑核（`eth0` → CPU1、`eth1` → CPU2）+ 跨核 RPS/XPS，不启用 `irqbalance` 防漂移抖动，`schedutil` `up_rate_limit_us = 500`。
   - **x86_64**：启用 `irqbalance` + `packet_steering=1`。
 
 ---
 
-## 5. LuCI 界面精简
+## 6. LuCI 界面精简
 
 - 彻底剔除 LuCI **「系统 -> LED 配置」** 菜单（移除 `luci-mod-system.json` 中的 `admin/system/leds` 条目并删除 `leds.js`）。
 
 ---
 
-## 6. 真 0 警告标准（Zero-Warning Policy）
+## 7. 真 0 警告标准（Zero-Warning Policy）
 
 - **严禁通过任何手段掩盖、过滤、屏蔽或静音警告**（禁止 `-w`、禁止屏蔽编译器/Kconfig/补丁警告、禁止静默丢弃告警日志）。
 - CI 全流程执行真实门禁，发现任何警告必须定位根因并修复：

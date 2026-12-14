@@ -2,20 +2,30 @@
 set -euo pipefail
 
 # 在 ./scripts/feeds install -a 之后、make defconfig 之前执行
-# 基于 Linux 7.3.8 新内核机制设计（剔除 4.x/5.x 过时/无效/会报错的老 sysctl）：
+# 基于 Linux 7.3.8 新内核机制与 7×24 长期无故障运行标准设计：
 # 1. 自定义默认 LAN IP 与主机名
 # 2. 彻底剔除 LuCI「系统 -> LED 配置」菜单（admin/system/leds 与 leds.js）
-# 3. 写入 Linux 7.3.8 现代大小包转发 sysctl（NAPI 预算 + gro_normal_batch + Conntrack 4:1 哈希桶 + BBRv3/FQ）
-# 4. 写入物理网卡热插拔调优（Ring Buffer 拉满 + 硬件卸载 + 关闭 2.5G EEE 节能防抖动）
-# 5. 双平台专属调优：
-#    - x86_64：irqbalance + packet_steering
-#    - R66S (RK3568)：双 2.5G 硬中断精确绑核 (CPU1/CPU2) + 跨核 RPS/XPS + schedutil 低延迟升频
+# 3. 写入 Linux 7.3.8 现代大小包转发 + 双栈防溢出 + 长期稳定性 sysctl
+# 4. 写入 conntrack 4:1 哈希桶配比与按需网桥卸载服务
+# 5. 写入物理网卡热插拔稳态调优（安全封顶 Ring Buffer <= 1024 + 关闭 2.5G EEE 节能）
+# 6. 写入全链路 IPv4/IPv6 双栈与双栈 DNS、firewall4 Flow Offloading + FullCone NAT 默认配置
+# 7. 双平台多核调度特调（x86_64: irqbalance + RPS；R66S: 双 2.5G 精确 SMP 硬中断绑核 + RPS/XPS）
 
 LAN_IP="${OPENWRT_LAN_IP:-192.168.1.1}"
 HOSTNAME="${OPENWRT_HOSTNAME:-OpenWrt}"
 TARGET_PROFILE="${OPENWRT_TARGET:-x86_64}"
 
-echo "[diy-part2] Target: ${TARGET_PROFILE}, LAN IP: ${LAN_IP}, Hostname: ${HOSTNAME}"
+if [ "${TARGET_PROFILE}" = "r66s" ]; then
+  # 兼顾 R66S 1GB/2GB 内存版本：65536 条连接 + 16384 哈希桶（精确 4:1，约占 22MB，无内存压力）
+  CONNTRACK_MAX="65536"
+  CONNTRACK_HASH="16384"
+else
+  # x86_64 软路由：131072 条连接 + 32768 哈希桶（精确 4:1）
+  CONNTRACK_MAX="131072"
+  CONNTRACK_HASH="32768"
+fi
+
+echo "[diy-part2] Target: ${TARGET_PROFILE}, LAN IP: ${LAN_IP}, Hostname: ${HOSTNAME}, Conntrack: ${CONNTRACK_MAX}/${CONNTRACK_HASH}"
 
 # 1. 设置默认 LAN IP 与主机名
 if [ "${LAN_IP}" != "192.168.1.1" ] && [ -f package/base-files/files/bin/config_generate ]; then
@@ -49,9 +59,9 @@ if [ -f "${LEDS_VIEW}" ]; then
   echo "[diy-part2] Removed ${LEDS_VIEW}"
 fi
 
-# 3. 基于 Linux 7.3.8 内核机制的现代大小包转发 sysctl（零无效键、零开机报错）
+# 3. Linux 7.3.8 现代大小包转发 + IPv4/IPv6 双栈防溢出 + 7×24 长期稳态 sysctl
 mkdir -p files/etc/sysctl.d
-cat << 'EOF' > files/etc/sysctl.d/99-openwrt-tuning.conf
+cat << EOF > files/etc/sysctl.d/99-openwrt-tuning.conf
 # BBRv3 + FQ 精确 Pacing（内核编译期已默认，此处作为运行时显式保障）
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
@@ -63,8 +73,18 @@ net.core.dev_weight = 64
 net.core.gro_normal_batch = 16
 net.core.netdev_max_backlog = 16384
 
-# 连接跟踪上限与超时回收（配合启动脚本将 hashsize 设为 32768，保持 4:1 最佳桶深比）
-net.netfilter.nf_conntrack_max = 131072
+# 全链路 IPv4/IPv6 双栈转发与邻居表防溢出（解决 IPv6 隐私扩展长期开机 ndisc_cache overflow 断网）
+net.ipv6.conf.all.forwarding = 1
+net.ipv6.conf.default.forwarding = 1
+net.ipv4.neigh.default.gc_thresh1 = 512
+net.ipv4.neigh.default.gc_thresh2 = 2048
+net.ipv4.neigh.default.gc_thresh3 = 4096
+net.ipv6.neigh.default.gc_thresh1 = 512
+net.ipv6.neigh.default.gc_thresh2 = 2048
+net.ipv6.neigh.default.gc_thresh3 = 4096
+
+# 连接跟踪上限与超时回收（配合启动服务保持 4:1 哈希桶深比）
+net.netfilter.nf_conntrack_max = ${CONNTRACK_MAX}
 net.netfilter.nf_conntrack_tcp_timeout_established = 7200
 net.netfilter.nf_conntrack_udp_timeout = 30
 net.netfilter.nf_conntrack_udp_timeout_stream = 120
@@ -80,31 +100,37 @@ net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_slow_start_after_idle = 0
 net.ipv4.tcp_fin_timeout = 15
+
+# 7x24 长期开机稳定性加固：原子内存预留防 DMA 分配失败、I/O 脏页限流、异常自动复位不假死
+vm.min_free_kbytes = 16384
+vm.dirty_ratio = 15
+vm.dirty_background_ratio = 5
+vm.oom_kill_allocating_task = 1
+kernel.panic = 10
+kernel.panic_on_oops = 1
 EOF
 
-# 4. 开机初始化脚本：精准设置 nf_conntrack hashsize (4:1 桶深) + 按需关闭 br_netfilter
+# 4. 开机初始化服务：精确 4:1 conntrack hashsize + 按需关闭 br_netfilter（零无效路径报错）
 mkdir -p files/etc/init.d
-cat << 'EOF' > files/etc/init.d/conntrack-tuning
+cat << EOF > files/etc/init.d/conntrack-tuning
 #!/bin/sh /etc/rc.common
 
 START=19
 
 start() {
-  # 将 nf_conntrack 哈希桶数与 nf_conntrack_max (131072) 保持 1:4 配比，防止高并发小包查表退化
   if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
-    echo 32768 > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
+    echo ${CONNTRACK_HASH} > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
   fi
-  # 仅当内核加载了 br_netfilter 模块时关闭网桥 netfilter 钩子，避免不存在路径报错
   for key in bridge-nf-call-iptables bridge-nf-call-ip6tables bridge-nf-call-arptables; do
-    if [ -w "/proc/sys/net/bridge/${key}" ]; then
-      echo 0 > "/proc/sys/net/bridge/${key}" 2>/dev/null || true
+    if [ -w "/proc/sys/net/bridge/\${key}" ]; then
+      echo 0 > "/proc/sys/net/bridge/\${key}" 2>/dev/null || true
     fi
   done
 }
 EOF
 chmod +x files/etc/init.d/conntrack-tuning
 
-# 5. 物理网卡热插拔调优：Ring Buffer 拉满 + 硬件卸载 + 关闭 2.5G EEE 节能防微秒级延迟抖动
+# 5. 物理网卡热插拔稳态调优：安全封顶 Ring Buffer (<=1024 防 DMA 耗尽/TX hang) + 关闭 2.5G EEE 节能
 mkdir -p files/etc/hotplug.d/net
 cat << 'EOF' > files/etc/hotplug.d/net/99-nic-tuning
 #!/bin/sh
@@ -117,28 +143,30 @@ esac
 
 command -v ethtool >/dev/null 2>&1 || exit 0
 
-# 自动拉满网卡硬件支持的 RX/TX Ring Buffer，降低高 PPS 突发小包 RX dropped
+# 读取网卡允许的最大 Ring Buffer，并安全封顶在 1024（兼顾 2.5G 小包突发与长期 DMA 内存稳定性）
 MAX_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^RX:/{print $2; exit}')"
 MAX_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^TX:/{print $2; exit}')"
 if [ -n "${MAX_RX}" ] && [ "${MAX_RX}" -gt 0 ] 2>/dev/null && [ -n "${MAX_TX}" ] && [ "${MAX_TX}" -gt 0 ] 2>/dev/null; then
-  ethtool -G "${INTERFACE}" rx "${MAX_RX}" tx "${MAX_TX}" 2>/dev/null || true
+  TARGET_RX="${MAX_RX}"
+  TARGET_TX="${MAX_TX}"
+  [ "${TARGET_RX}" -gt 1024 ] && TARGET_RX=1024
+  [ "${TARGET_TX}" -gt 1024 ] && TARGET_TX=1024
+  ethtool -G "${INTERFACE}" rx "${TARGET_RX}" tx "${TARGET_TX}" 2>/dev/null || true
 fi
 
-# 开启硬件校验和、分散聚合与分段卸载
-ethtool -K "${INTERFACE}" rx on tx on sg on tso on gso on gro on 2>/dev/null || true
-
-# 关闭 EEE (Energy Efficient Ethernet)，消除 RTL8125B / i225 / i226 2.5G 网卡低载小包唤醒抖动与偶发断流
+# 关闭 EEE (Energy Efficient Ethernet)，消除 2.5G RTL8125B / i225 / i226 低载小包唤醒抖动与偶发断流
 ethtool --set-eee "${INTERFACE}" eee off 2>/dev/null || true
 EOF
 
-# 6. 首次启动默认 UCI 配置（时区、conntrack-tuning 启用、firewall4 Flow Offloading + FullCone NAT）
+# 6. 首次启动默认 UCI 配置：时区、固定内存环形日志、全链路双栈与双栈 DNS、firewall4 Flow Offloading + FullCone
 mkdir -p files/etc/uci-defaults
 cat << 'EOF' > files/etc/uci-defaults/99-custom-defaults
 #!/bin/sh
 
-# 时区 Asia/Shanghai
+# 时区 Asia/Shanghai + 固定 128KB 内存环形日志（保护 TF 卡寿命、防止长期开机日志撑爆内存）
 uci set system.@system[0].timezone='CST-8'
 uci set system.@system[0].zonename='Asia/Shanghai'
+uci set system.@system[0].log_size='128'
 uci commit system
 
 # 启用 conntrack 4:1 哈希桶与按需网桥卸载服务
@@ -146,19 +174,49 @@ if [ -x /etc/init.d/conntrack-tuning ]; then
   /etc/init.d/conntrack-tuning enable
 fi
 
-# 启用 firewall4 原生 Software Flow Offloading 与 FullCone NAT
+# 全链路双栈网络配置：LAN 分配 /64 公网前缀，WAN6 自动申请地址与前缀，开启 Packet Steering
+uci set network.globals.packet_steering='1'
+uci set network.lan.ip6assign='64'
+if uci -q get network.wan6 >/dev/null 2>&1; then
+  uci set network.wan6.reqaddress='try'
+  uci set network.wan6.reqprefix='auto'
+fi
+uci commit network
+
+# 全链路双栈 DNS 与 RA/DHCPv6 服务（dnsmasq-full + odhcpd-ipv6only）
+# - 禁止过滤 AAAA 记录，完整支持双栈解析
+# - localservice=1 防止公网 IPv6 DNS 放大攻击
+# - LAN 下发 RA + DHCPv6（含路由器自身 IPv6 DNS），ra_lifetime=1800 防止运营商换前缀后终端断网
+if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+  uci set dhcp.@dnsmasq[0].filter_aaaa='0'
+  uci set dhcp.@dnsmasq[0].localservice='1'
+  uci set dhcp.@dnsmasq[0].rebind_protection='1'
+  uci set dhcp.@dnsmasq[0].rebind_localhost='1'
+  uci set dhcp.@dnsmasq[0].cachesize='4096'
+fi
+if uci -q get dhcp.lan >/dev/null 2>&1; then
+  uci set dhcp.lan.ra='server'
+  uci set dhcp.lan.dhcpv6='server'
+  uci set dhcp.lan.ra_slaac='1'
+  uci set dhcp.lan.ra_default='1'
+  uci set dhcp.lan.ra_lifetime='1800'
+  uci set dhcp.lan.dns_service='1'
+  uci -q delete dhcp.lan.ra_flags
+  uci add_list dhcp.lan.ra_flags='managed-config'
+  uci add_list dhcp.lan.ra_flags='other-config'
+fi
+uci commit dhcp
+
+# 启用 firewall4 原生 Software Flow Offloading、FullCone NAT 与 WAN MSS/MTU 钳制（保障双栈 PPPoE 正常）
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
   uci set firewall.@defaults[0].flow_offloading='1'
   uci set firewall.@defaults[0].fullcone='1'
   if [ "$(uci -q get firewall.@zone[1].name)" = "wan" ]; then
     uci set firewall.@zone[1].fullcone='1'
+    uci set firewall.@zone[1].mtu_fix='1'
   fi
   uci commit firewall
 fi
-
-# 启用多核数据包分发（Packet Steering / RPS）
-uci set network.globals.packet_steering='1'
-uci commit network
 
 # x86_64 启用 irqbalance 多核中断均衡（R66S 未安装 irqbalance，走专属精确绑核）
 if uci -q get irqbalance.irqbalance >/dev/null 2>&1; then
