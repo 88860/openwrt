@@ -2,13 +2,14 @@
 set -euo pipefail
 
 # 在 ./scripts/feeds install -a 之后、make defconfig 之前执行
+# 基于 Linux 7.3.8 新内核机制设计（剔除 4.x/5.x 过时/无效/会报错的老 sysctl）：
 # 1. 自定义默认 LAN IP 与主机名
 # 2. 彻底剔除 LuCI「系统 -> LED 配置」菜单（admin/system/leds 与 leds.js）
-# 3. 写入大小包转发与高吞吐 sysctl 调优（BBRv3 + fq、NAPI 小包预算、RFS 流表、网桥卸载、2.5G/10G 缓冲）
-# 4. 写入网卡热插拔自动调优（ethtool Ring Buffer 拉满 + 硬件校验和/SG/TSO/GSO/GRO）
-# 5. 写入双平台专属调优：
+# 3. 写入 Linux 7.3.8 现代大小包转发 sysctl（NAPI 预算 + gro_normal_batch + Conntrack 4:1 哈希桶 + BBRv3/FQ）
+# 4. 写入物理网卡热插拔调优（Ring Buffer 拉满 + 硬件卸载 + 关闭 2.5G EEE 节能防抖动）
+# 5. 双平台专属调优：
 #    - x86_64：irqbalance + packet_steering
-#    - R66S (RK3568)：双 2.5G 硬中断精确绑核 (CPU1/CPU2) + 跨核 RPS/RFS/XPS + schedutil 低延迟升频
+#    - R66S (RK3568)：双 2.5G 硬中断精确绑核 (CPU1/CPU2) + 跨核 RPS/XPS + schedutil 低延迟升频
 
 LAN_IP="${OPENWRT_LAN_IP:-192.168.1.1}"
 HOSTNAME="${OPENWRT_HOSTNAME:-OpenWrt}"
@@ -48,34 +49,27 @@ if [ -f "${LEDS_VIEW}" ]; then
   echo "[diy-part2] Removed ${LEDS_VIEW}"
 fi
 
-# 3. 大小包转发与网络协议栈 sysctl 深度调优（x86_64 & R66S 通用实测有效项）
+# 3. 基于 Linux 7.3.8 内核机制的现代大小包转发 sysctl（零无效键、零开机报错）
 mkdir -p files/etc/sysctl.d
 cat << 'EOF' > files/etc/sysctl.d/99-openwrt-tuning.conf
-# BBRv3 + FQ 精确 Pacing 队列调度
+# BBRv3 + FQ 精确 Pacing（内核编译期已默认，此处作为运行时显式保障）
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 
-# 小包转发（64B-512B PPS）NAPI 轮询预算与软中断队列调优
+# Linux 7.x 小包转发核心：NAPI 轮询预算 + GRO 批量提交（降低协议栈入口与软中断开销）
 net.core.netdev_budget = 600
 net.core.netdev_budget_usecs = 8000
 net.core.dev_weight = 64
+net.core.gro_normal_batch = 16
 net.core.netdev_max_backlog = 16384
 
-# RFS (Receive Flow Steering) 全局流表，配合网卡队列 rps_flow_cnt 减少跨核 Cache Miss
-net.core.rps_sock_flow_entries = 32768
-
-# 关闭网桥冗余 netfilter 钩子，避免 LAN 内网桥接转发白白经过防火墙
-net.bridge.bridge-nf-call-arptables = 0
-net.bridge.bridge-nf-call-ip6tables = 0
-net.bridge.bridge-nf-call-iptables = 0
-
-# 连接跟踪上限与超时回收（适配多设备高并发小包）
+# 连接跟踪上限与超时回收（配合启动脚本将 hashsize 设为 32768，保持 4:1 最佳桶深比）
 net.netfilter.nf_conntrack_max = 131072
 net.netfilter.nf_conntrack_tcp_timeout_established = 7200
 net.netfilter.nf_conntrack_udp_timeout = 30
 net.netfilter.nf_conntrack_udp_timeout_stream = 120
 
-# 大包与 2.5G/10G 高速链路缓冲区及 TCP 行为调优
+# 大包与 2.5G/10G 高速链路缓冲区及现代 TCP 行为调优
 net.core.somaxconn = 4096
 net.core.optmem_max = 65536
 net.core.rmem_max = 16777216
@@ -85,11 +79,32 @@ net.ipv4.tcp_wmem = 4096 65536 16777216
 net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_slow_start_after_idle = 0
-net.ipv4.tcp_tw_reuse = 1
 net.ipv4.tcp_fin_timeout = 15
 EOF
 
-# 4. 物理网卡热插拔调优：自动拉满 RX/TX Ring Buffer + 硬件卸载（降低突发小包丢包）
+# 4. 开机初始化脚本：精准设置 nf_conntrack hashsize (4:1 桶深) + 按需关闭 br_netfilter
+mkdir -p files/etc/init.d
+cat << 'EOF' > files/etc/init.d/conntrack-tuning
+#!/bin/sh /etc/rc.common
+
+START=19
+
+start() {
+  # 将 nf_conntrack 哈希桶数与 nf_conntrack_max (131072) 保持 1:4 配比，防止高并发小包查表退化
+  if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
+    echo 32768 > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
+  fi
+  # 仅当内核加载了 br_netfilter 模块时关闭网桥 netfilter 钩子，避免不存在路径报错
+  for key in bridge-nf-call-iptables bridge-nf-call-ip6tables bridge-nf-call-arptables; do
+    if [ -w "/proc/sys/net/bridge/${key}" ]; then
+      echo 0 > "/proc/sys/net/bridge/${key}" 2>/dev/null || true
+    fi
+  done
+}
+EOF
+chmod +x files/etc/init.d/conntrack-tuning
+
+# 5. 物理网卡热插拔调优：Ring Buffer 拉满 + 硬件卸载 + 关闭 2.5G EEE 节能防微秒级延迟抖动
 mkdir -p files/etc/hotplug.d/net
 cat << 'EOF' > files/etc/hotplug.d/net/99-nic-tuning
 #!/bin/sh
@@ -102,7 +117,7 @@ esac
 
 command -v ethtool >/dev/null 2>&1 || exit 0
 
-# 读取网卡硬件允许的 RX/TX Ring Buffer 最大值并应用
+# 自动拉满网卡硬件支持的 RX/TX Ring Buffer，降低高 PPS 突发小包 RX dropped
 MAX_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^RX:/{print $2; exit}')"
 MAX_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^TX:/{print $2; exit}')"
 if [ -n "${MAX_RX}" ] && [ "${MAX_RX}" -gt 0 ] 2>/dev/null && [ -n "${MAX_TX}" ] && [ "${MAX_TX}" -gt 0 ] 2>/dev/null; then
@@ -112,13 +127,11 @@ fi
 # 开启硬件校验和、分散聚合与分段卸载
 ethtool -K "${INTERFACE}" rx on tx on sg on tso on gso on gro on 2>/dev/null || true
 
-# 为每个 RX 队列启用 RFS 流表条目
-for rxq in /sys/class/net/"${INTERFACE}"/queues/rx-*; do
-  [ -w "${rxq}/rps_flow_cnt" ] && echo 4096 > "${rxq}/rps_flow_cnt" 2>/dev/null || true
-done
+# 关闭 EEE (Energy Efficient Ethernet)，消除 RTL8125B / i225 / i226 2.5G 网卡低载小包唤醒抖动与偶发断流
+ethtool --set-eee "${INTERFACE}" eee off 2>/dev/null || true
 EOF
 
-# 5. 首次启动默认 UCI 配置（时区、firewall4 Flow Offloading + FullCone NAT、x86 irqbalance/RPS）
+# 6. 首次启动默认 UCI 配置（时区、conntrack-tuning 启用、firewall4 Flow Offloading + FullCone NAT）
 mkdir -p files/etc/uci-defaults
 cat << 'EOF' > files/etc/uci-defaults/99-custom-defaults
 #!/bin/sh
@@ -127,6 +140,11 @@ cat << 'EOF' > files/etc/uci-defaults/99-custom-defaults
 uci set system.@system[0].timezone='CST-8'
 uci set system.@system[0].zonename='Asia/Shanghai'
 uci commit system
+
+# 启用 conntrack 4:1 哈希桶与按需网桥卸载服务
+if [ -x /etc/init.d/conntrack-tuning ]; then
+  /etc/init.d/conntrack-tuning enable
+fi
 
 # 启用 firewall4 原生 Software Flow Offloading 与 FullCone NAT
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
@@ -152,7 +170,7 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-custom-defaults
 
-# 6. 电犀牛 R66S (RK3568 4x Cortex-A55 + 双 2.5G RTL8125B) 专属硬中断绑核 + RPS/XPS + 调频特调
+# 7. 电犀牛 R66S (RK3568 4x Cortex-A55 + 双 2.5G RTL8125B) 专属硬中断精确绑核 + RPS/XPS + 调频特调
 if [ "${TARGET_PROFILE}" = "r66s" ]; then
   cat << 'EOF' > files/etc/hotplug.d/net/45-r66s-smp-affinity
 #!/bin/sh
@@ -181,7 +199,6 @@ done
 
 for rxq in /sys/class/net/"${INTERFACE}"/queues/rx-*; do
   [ -w "${rxq}/rps_cpus" ] && echo "${RPS_MASK}" > "${rxq}/rps_cpus" 2>/dev/null || true
-  [ -w "${rxq}/rps_flow_cnt" ] && echo 4096 > "${rxq}/rps_flow_cnt" 2>/dev/null || true
 done
 
 for txq in /sys/class/net/"${INTERFACE}"/queues/tx-*; do

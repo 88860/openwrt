@@ -4,10 +4,12 @@ set -euo pipefail
 # 在官方原生 openwrt/openwrt (main) 源码树根目录下执行
 # 前置条件：已完成 ./scripts/feeds update -a && ./scripts/feeds install -a
 # 功能：
-#   1. 仅叠加 Linux 7.3.8 内核树与内核构建定义（来自 openwrt-migration/openwrt73）
+#   1. 完整叠加 Linux 7.3.8 内核树、子目标 config-7.3 与内核构建配套文件
 #      保留官方 openwrt/openwrt main 的全部用户态、feeds、工具链与 firewall4
-#   2. 集成 Linux 7.3 BBRv3 补丁并默认启用 bbr + fq
-#   3. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，仅 nftables，不引入 iptables/fw3）
+#   2. 集成官方 google/bbr v3 适配 Linux 7.3 的补丁，并在内核 Kconfig 层原生开启
+#      BBRv3 + FQ 默认队列 + PREEMPT_NONE + BPF_JIT_ALWAYS_ON + BUSY_POLL + PCIe ASPM Performance
+#   3. R66S (rockchip/armv8) 在内核 Kconfig 层真正剔除非 RK3568 SoC 驱动与 R66S 不存在的硬件子系统
+#   4. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，仅 nftables，不引入 iptables/fw3）
 
 TARGET_ARCH="${1:-x86}"
 case "${TARGET_ARCH}" in
@@ -32,10 +34,53 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 无重复符号地更新内核 config-7.3 的通用辅助函数（避免 Kconfig 重复定义警告）
+update_kconfig() {
+  local cfg_file="$1"
+  shift
+  python3 - "${cfg_file}" "$@" << 'PYEOF'
+import sys
+from pathlib import Path
+
+cfg = Path(sys.argv[1])
+pairs = sys.argv[2:]
+overrides = {}
+for item in pairs:
+    if item.startswith("!"):
+        k = item[1:]
+        overrides[k] = f"# {k} is not set"
+    else:
+        k, _ = item.split("=", 1)
+        overrides[k] = item
+
+lines = cfg.read_text(encoding="utf-8").splitlines()
+seen = set()
+out = []
+for line in lines:
+    matched_key = None
+    for k in overrides:
+        if line.startswith(f"{k}=") or line == f"# {k} is not set":
+            matched_key = k
+            break
+    if matched_key is not None:
+        if matched_key not in seen:
+            out.append(overrides[matched_key])
+            seen.add(matched_key)
+    else:
+        out.append(line)
+
+for k, val in overrides.items():
+    if k not in seen:
+        out.append(val)
+
+cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
+PYEOF
+}
+
 echo "[kernel-7.3] Target architecture: ${TARGET_ARCH}"
 
 # ---------------------------------------------------------------------------
-# 1. 仅叠加 Linux 7.3.8 内核树（来自 OpenWrt 官方社区迁移仓库 openwrt-migration/openwrt73）
+# 1. 仅叠加 Linux 7.3.8 内核树与子目标 config-7.3（来自 openwrt-migration/openwrt73）
 # ---------------------------------------------------------------------------
 echo "[kernel-7.3] Cloning openwrt-migration/openwrt73 (branch: ${TARGET_ARCH})..."
 git clone --depth 1 --single-branch --branch "${TARGET_ARCH}" \
@@ -65,7 +110,7 @@ if [ -d "${SRC73}/package/kernel/linux/modules" ]; then
   cp -a "${SRC73}/package/kernel/linux/modules/." "./package/kernel/linux/modules/"
 fi
 
-# 1c. 目标架构（x86 或 rockchip）7.3 内核补丁、配置与 Makefile（声明 KERNEL_TESTING_PATCHVER:=7.3）
+# 1c. 目标架构（x86 或 rockchip）7.3 内核补丁、配置、子目标 config-7.3 与 Makefile
 for item in Makefile config-7.3 patches-7.3; do
   if [ -e "${SRC73}/target/linux/${TARGET_ARCH}/${item}" ]; then
     if [ -d "./target/linux/${TARGET_ARCH}/${item}" ]; then
@@ -76,11 +121,18 @@ for item in Makefile config-7.3 patches-7.3; do
   fi
 done
 
+if [ "${TARGET_ARCH}" = "x86" ] && [ -f "${SRC73}/target/linux/x86/64/config-7.3" ]; then
+  cp -f "${SRC73}/target/linux/x86/64/config-7.3" "./target/linux/x86/64/config-7.3"
+fi
+if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "${SRC73}/target/linux/rockchip/armv8/config-7.3" ]; then
+  cp -f "${SRC73}/target/linux/rockchip/armv8/config-7.3" "./target/linux/rockchip/armv8/config-7.3"
+fi
+
 echo "[kernel-7.3] Installed kernel version metadata:"
 cat ./target/linux/generic/kernel-7.3
 
 # ---------------------------------------------------------------------------
-# 2. 集成 Linux 7.3 BBRv3 补丁并配置内核默认启用 BBR + FQ
+# 2. 集成官方 BBRv3（Linux 7.3 适配）并写入 Linux 7.3.8 现代内核转发 Kconfig 特调
 # ---------------------------------------------------------------------------
 echo "[kernel-7.3] Fetching Linux 7.3 BBRv3 patch..."
 curl -fsSL \
@@ -92,49 +144,87 @@ if [ ! -s "./target/linux/generic/hack-7.3/990-tcp-bbrv3.patch" ]; then
   exit 1
 fi
 
-# 无重复符号地更新 config-7.3 中的 BBR / FQ 选项（避免 Kconfig 重复定义警告）
-python3 - "./target/linux/generic/config-7.3" << 'PYEOF'
-import sys
-from pathlib import Path
-
-cfg = Path(sys.argv[1])
-lines = cfg.read_text(encoding="utf-8").splitlines()
-
-overrides = {
-    "CONFIG_TCP_CONG_ADVANCED": "CONFIG_TCP_CONG_ADVANCED=y",
-    "CONFIG_TCP_CONG_BBR": "CONFIG_TCP_CONG_BBR=y",
-    "CONFIG_DEFAULT_BBR": "CONFIG_DEFAULT_BBR=y",
-    "CONFIG_DEFAULT_CUBIC": "# CONFIG_DEFAULT_CUBIC is not set",
-    "CONFIG_DEFAULT_TCP_CONG": 'CONFIG_DEFAULT_TCP_CONG="bbr"',
-    "CONFIG_NET_SCH_FQ": "CONFIG_NET_SCH_FQ=y",
-    "CONFIG_NET_SCH_FQ_CODEL": "CONFIG_NET_SCH_FQ_CODEL=y",
-}
-
-seen = set()
-out = []
-for line in lines:
-    matched_key = None
-    for k in overrides:
-        if line.startswith(f"{k}=") or line == f"# {k} is not set":
-            matched_key = k
-            break
-    if matched_key is not None:
-        if matched_key not in seen:
-            out.append(overrides[matched_key])
-            seen.add(matched_key)
-    else:
-        out.append(line)
-
-for k, val in overrides.items():
-    if k not in seen:
-        out.append(val)
-
-cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
-print("[kernel-7.3] Updated config-7.3 with BBRv3 + FQ defaults (zero duplicate symbols)")
-PYEOF
+# 通用 Linux 7.3.8 内核级转发优化：
+# - PREEMPT_NONE（无抢占路由吞吐最优）
+# - 原生 BBRv3 + FQ 编译期默认启用
+# - BPF_JIT_ALWAYS_ON（加速 nftables/BPF 路径）
+# - NET_RX_BUSY_POLL + RPS/XPS/BQL
+update_kconfig "./target/linux/generic/config-7.3" \
+  "CONFIG_PREEMPT_NONE=y" \
+  "CONFIG_TCP_CONG_ADVANCED=y" \
+  "CONFIG_TCP_CONG_BBR=y" \
+  "CONFIG_DEFAULT_BBR=y" \
+  "!CONFIG_DEFAULT_CUBIC" \
+  'CONFIG_DEFAULT_TCP_CONG="bbr"' \
+  "CONFIG_NET_SCH_FQ=y" \
+  "CONFIG_NET_SCH_FQ_CODEL=y" \
+  "CONFIG_DEFAULT_FQ=y" \
+  "!CONFIG_DEFAULT_FQ_CODEL" \
+  'CONFIG_DEFAULT_NET_SCH="fq"' \
+  "CONFIG_BPF_JIT=y" \
+  "CONFIG_BPF_JIT_ALWAYS_ON=y" \
+  "CONFIG_NET_RX_BUSY_POLL=y" \
+  "CONFIG_RPS=y" \
+  "CONFIG_XPS=y" \
+  "CONFIG_BQL=y"
+echo "[kernel-7.3] Applied Linux 7.3.8 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
 
 # ---------------------------------------------------------------------------
-# 3. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，跳过 iptables/fw3）
+# 3. 平台专属内核 Kconfig 级特调与 R66S 硬件深度剔除
+# ---------------------------------------------------------------------------
+if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.3" ]; then
+  # 关闭 PCIe ASPM 节能休眠，消除 2.5G/10G PCIe 网卡 L0s/L1 唤醒延迟抖动
+  update_kconfig "./target/linux/x86/64/config-7.3" \
+    "CONFIG_PCIEASPM_PERFORMANCE=y" \
+    "!CONFIG_PCIEASPM_DEFAULT"
+  echo "[kernel-7.3] Applied x86/64 kernel Kconfig tuning (PCIEASPM_PERFORMANCE)"
+fi
+
+if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/config-7.3" ]; then
+  # 电犀牛 R66S (RK3568 + 双 RTL8125B PCIe 2.5G + 双 USB 3.0 + Micro-SDXC)
+  # 在内核镜像层面真正剔除非 RK3568 SoC 驱动与 R66S 根本不存在的硬件子系统，并关闭 PCIe ASPM 节能
+  update_kconfig "./target/linux/rockchip/armv8/config-7.3" \
+    "CONFIG_PCIEASPM_PERFORMANCE=y" \
+    "!CONFIG_PCIEASPM_DEFAULT" \
+    "!CONFIG_CLK_RK3328" \
+    "!CONFIG_CLK_RK3368" \
+    "!CONFIG_CLK_RK3399" \
+    "!CONFIG_CLK_RK3528" \
+    "!CONFIG_CLK_RK3576" \
+    "!CONFIG_CLK_RK3588" \
+    "!CONFIG_PCIE_ROCKCHIP_HOST" \
+    "!CONFIG_ARM_SCPI_CPUFREQ" \
+    "!CONFIG_ARM_SCMI_CPUFREQ" \
+    "!CONFIG_REGULATOR_ARM_SCMI" \
+    "!CONFIG_STMMAC_ETH" \
+    "!CONFIG_STMMAC_PLATFORM" \
+    "!CONFIG_DWMAC_ROCKCHIP" \
+    "!CONFIG_DWMAC_GENERIC" \
+    "!CONFIG_DWMAC_DWC_QOS_ETH" \
+    "!CONFIG_MEDIATEK_GE_PHY" \
+    "!CONFIG_MOTORCOMM_PHY" \
+    "!CONFIG_PHY_ROCKCHIP_EMMC" \
+    "!CONFIG_PHY_ROCKCHIP_USBDP" \
+    "!CONFIG_BLK_DEV_PCIESSD_MTIP32XX" \
+    "!CONFIG_TYPEC_FUSB302" \
+    "!CONFIG_USB_GADGET" \
+    "!CONFIG_USB_DWC3_IMX" \
+    "!CONFIG_USB_DWC3_DUAL_ROLE" \
+    "CONFIG_USB_DWC3_HOST=y" \
+    "!CONFIG_WLAN_VENDOR_MORSEMICRO" \
+    "!CONFIG_WLAN_VENDOR_NXP" \
+    "!CONFIG_SERIAL_8250_MOXA_PCIE" \
+    "!CONFIG_INPUT_LEDS" \
+    "!CONFIG_LEDS_PWM" \
+    "!CONFIG_LEDS_SYSCON" \
+    "!CONFIG_LEDS_TRIGGER_CPU" \
+    "!CONFIG_LEDS_TRIGGER_PANIC" \
+    "!CONFIG_PHYLIB_LEDS"
+  echo "[kernel-7.3] Applied R66S kernel-level hardware pruning & PCIEASPM_PERFORMANCE"
+fi
+
+# ---------------------------------------------------------------------------
+# 4. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，跳过 iptables/fw3）
 # ---------------------------------------------------------------------------
 echo "[kernel-7.3] Cloning mufeng05/openwrt-sonic-fullcone..."
 git clone --depth 1 --single-branch \
@@ -142,7 +232,7 @@ git clone --depth 1 --single-branch \
 
 SONIC="${TMPDIR}/sonic-fullcone"
 
-# 3a. 内核补丁（仅 nftables 路径：984 + 986 + 987，刻意跳过 985 iptables 补丁）
+# 4a. 内核补丁（仅 nftables 路径：984 + 986 + 987，刻意跳过 985 iptables 补丁）
 for patch in \
   984-add-sonic-fullcone-support.patch \
   986-add-sonic-fullcone-to-nft.patch \
@@ -151,7 +241,7 @@ for patch in \
 done
 echo "[fullcone] Applied kernel nftables FullCone patches (984, 986, 987)"
 
-# 3b. libnftnl 补丁 + autoreconf（兼容 OpenWrt host automake 1.18）
+# 4b. libnftnl 补丁 + autoreconf（兼容 OpenWrt host automake 1.18）
 mkdir -p ./package/libs/libnftnl/patches
 cp -f "${SONIC}/patches/libnftnl/001-libnftnl-add-fullcone-expression-support.patch" \
   ./package/libs/libnftnl/patches/
@@ -164,7 +254,7 @@ if [ -f "${NFTNL_MK}" ] && ! grep -q '^PKG_FIXUP:=.*autoreconf' "${NFTNL_MK}"; t
 fi
 echo "[fullcone] Applied libnftnl FullCone patch"
 
-# 3c. nftables 补丁
+# 4c. nftables 补丁
 mkdir -p ./package/network/utils/nftables/patches
 cp -f "${SONIC}/patches/nftables/002-nftables-add-fullcone-expression-support.patch" \
   ./package/network/utils/nftables/patches/
@@ -172,13 +262,13 @@ cp -f "${SONIC}/patches/nftables/003-nftables-handle-fullcone-in-json-parser-and
   ./package/network/utils/nftables/patches/
 echo "[fullcone] Applied nftables FullCone patches"
 
-# 3d. firewall4 补丁
+# 4d. firewall4 补丁
 mkdir -p ./package/network/config/firewall4/patches
 cp -f "${SONIC}/firewall/firewall4/001-sonic-fullcone.patch" \
   ./package/network/config/firewall4/patches/
 echo "[fullcone] Applied firewall4 FullCone patch"
 
-# 3e. LuCI 防火墙界面与简体中文翻译
+# 4e. LuCI 防火墙界面与简体中文翻译
 if [ -d "./feeds/luci/applications/luci-app-firewall" ]; then
   mkdir -p ./feeds/luci/applications/luci-app-firewall/patches
   cp -f "${SONIC}/patches/luci-app-firewall/"*.patch \
@@ -197,4 +287,4 @@ else
   exit 1
 fi
 
-echo "[kernel-7.3] All Linux 7.3.8 + BBRv3 + nftables FullCone overlays completed cleanly."
+echo "[kernel-7.3] All Linux 7.3.8 + BBRv3 + nftables FullCone + hardware pruning completed cleanly."

@@ -66,7 +66,7 @@ jobs:
                   "kernel_arch": "rockchip",
                   "target_dir": "rockchip/armv8",
                   "image_glob": "*lunzn_fastrhino-r66s*.img.gz",
-                  "display_name": "电犀牛 R66S (RK3568 Cortex-A55+crypto+crc · 硬件精简版)",
+                  "display_name": "电犀牛 R66S (RK3568 Cortex-A55+crypto+crc · 内核级硬件精简版)",
               },
           ]
           sel = os.environ.get("TARGET_INPUT", "all")
@@ -104,7 +104,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git \
-            libncurses-dev libssl-dev python3-setuptools \
+            libncurses-dev libssl-dev python3-dev python3-pyelftools python3-setuptools \
             rsync swig unzip zlib1g-dev file wget curl ccache zstd qemu-utils
 
       - name: Clone official OpenWrt (main)
@@ -213,10 +213,10 @@ jobs:
           name: OpenWrt main · Linux 7.3.8 (${{ matrix.profile }}) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
           body: |
             - **源码底座**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
-            - **Linux 内核**：自主移植最新 **Linux 7.3.8**（仅叠加内核树，用户态/工具链/feeds 保持官方最新）
+            - **Linux 内核**：自主移植最新 **Linux 7.3.8**（完整子目标 Kconfig 移植，用户态/工具链/feeds 保持官方最新）
             - **目标设备**：${{ matrix.display_name }}
-            - **拥塞控制与防火墙**：原生内核 `BBRv3 + fq`、`firewall4` (`nftables`) + 原生 `FullCone NAT` + `Software Flow Offloading`
-            - **大小包与硬件特调**：NAPI 小包预算调优、RFS 流表、网卡 Ring Buffer 自动拉满、网桥免过防火墙（R66S 附带双 2.5G 精确 SMP 绑核与硬件极致精简）
+            - **内核级特调**：`PREEMPT_NONE`、`BBRv3 + FQ` 编译期默认、`BPF_JIT_ALWAYS_ON`、`NET_RX_BUSY_POLL`、`PCIEASPM_PERFORMANCE`
+            - **防火墙与转发**：纯 `firewall4` (`nftables`) + 原生 `FullCone NAT` + `Software Flow Offloading` + `gro_normal_batch=16` + Conntrack 4:1 `hashsize` + 网卡 Ring Buffer 拉满 + 关闭 2.5G EEE 节能
             - **界面精简**：彻底剔除 LuCI `系统 -> LED 配置` 菜单
             - **默认管理口**：`http://${{ inputs.lan_ip || '192.168.1.1' }}`（初始无密码，首次登录请立即设置 root 密码）
           files: |
