@@ -186,6 +186,12 @@ if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.3" ]; th
     "!CONFIG_DRM_ACCEL" \
     "!CONFIG_PNP_DEBUG_MESSAGES" \
     "!CONFIG_XEN_DEBUG_FS"
+  # Linux 7.3.8 中 AMD_XGBE 新增 imply NET_SELFTESTS（依赖 selftests.ko），
+  # 为官方 target/linux/x86/modules.mk 中的 kmod-amd-xgbe 补齐 +kmod-net-selftests 依赖
+  if [ -f "./target/linux/x86/modules.mk" ] && ! grep -q '+kmod-net-selftests' "./target/linux/x86/modules.mk"; then
+    sed -i 's/\(DEPENDS:=@PCI_SUPPORT @TARGET_x86_64 +kmod-ptp +kmod-libphy +kmod-mdio-devres\)$/\1 +kmod-net-selftests/' "./target/linux/x86/modules.mk"
+    echo "[kernel-7.3] Added +kmod-net-selftests dependency to x86 kmod-amd-xgbe (Linux 7.3.8)"
+  fi
   echo "[kernel-7.3] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
 fi
 

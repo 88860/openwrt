@@ -78,6 +78,9 @@ jobs:
     name: Build (${{ matrix.profile }})
     needs: lint
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: env --default-signal=PIPE bash --noprofile --norc -eo pipefail {0}
     env:
       CCACHE_MAXSIZE: 3G
       CCACHE_COMPRESS: "1"
@@ -136,6 +139,8 @@ jobs:
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
           key: openwrt-7.3.8-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-${{ hashFiles('patches/990-tcp-bbrv3-linux-7.3.8.patch', 'scripts/apply-kernel-7.3.sh') }}
+          restore-keys: |
+            openwrt-7.3.8-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-
 
       - name: Restore compiler objects cache (ccache · Kernel 7.3.8 + packages)
         id: cache-ccache
