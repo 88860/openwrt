@@ -1,13 +1,17 @@
 # 项目边界与维护准则（BOUNDARIES）
 
-本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、绝对原生原则、内核原生移植、内核级硬件裁剪、全链路双栈与双栈 DNS、现代 Linux 7.x 性能特调、7×24 长期稳定性与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
+本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、绝对原生原则、官方主线审慎去冗、内核原生移植、内核级硬件裁剪、全链路双栈与双栈 DNS、现代 Linux 7.x 性能特调、7×24 长期稳定性与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
 
 ---
 
-## 1. 绝对原生与全栈最新策略（Absolute Native · Rolling Latest）
+## 1. 绝对原生、全栈最新与主线去冗策略（Absolute Native · Rolling Latest）
 
 - **绝对原生铁律**：所有系统配置与性能调优**严格只使用 OpenWrt 官方原生机制**（`uci-defaults`、`sysctl.d`、`hotplug.d`、`modules.d`、`procd` 原生看门狗等）与主线 Linux 内核原生能力，**零新增自定义常驻守护进程、零新增自定义 `/etc/init.d/` 服务、零第三方魔改封装**。
-- **OpenWrt 主线最新**：用户态、工具链、官方 feeds（`packages`、`luci`、`routing` 等）与默认软件包始终跟随官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新版本，**禁止切换至 LEDE 或其他魔改发行版底座**。
+- **OpenWrt 主线最新但不盲从默认**：用户态、工具链、官方 feeds（`packages`、`luci`、`routing` 等）与默认软件包始终跟随官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新版本，**禁止切换至 LEDE 或其他魔改发行版底座**；同时对官方 `main` 为照顾老旧小闪存硬路由保留的历史遗留、无用组件与负优化配置逐项审计剔除：
+  - **双平台剔除 `urngd`**：Linux 7.x 配合 x86 `RDRAND/RDSEED` 与 RK3568 硬件 `TRNG` 已原生提供高质量 CRNG，无需常驻熵池守护进程与周期性 CPU 唤醒。
+  - **双平台剔除 `mkf2fs`**：仅使用 SquashFS + Ext4，剔除无用的 F2FS 工具链。
+  - **x86/64 剔除 `video-support`、`kmod-e1000`、`kmod-button-hotplug`**：无头软路由剔除几十 MB 桌面显卡 DRM 驱动、远古 PCI 千兆网卡驱动与 GPIO 按键模块。
+  - **双平台内核与用户态全面 `-O2` 性能优先编译**：覆盖官方面向 8/16 MB 小闪存默认的 `-Os` 体积优先策略，统一启用 `CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y`，用户态统一 `-O2`。
 - **Linux 内核自主原生移植并跟进最新稳定版**：不等待 OpenWrt 官方滞后升级内核，自主移植并持续跟进 `kernel.org` 最新 Stable 内核（当前为 **Linux 7.3.8**）。完整叠加通用及子目标内核树（`target/linux/generic/*-7.3`、`target/linux/x86/{Makefile,config-7.3,patches-7.3,64/config-7.3}`、`target/linux/rockchip/{Makefile,patches-7.3,armv8/config-7.3}`、`include/kernel.mk`、`include/image.mk`、`package/kernel/linux/modules/`），保持官方 `main` 其余部分原汁原味。
 - **全部组件与 CI 依赖用最新**：用到的软件包、补丁与 GitHub Actions（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）均保持最新稳定版本。
 
@@ -19,7 +23,7 @@
 
 ### 2.1 `x86/64`（`configs/x86_64.config`）
 - 目标：`x86/64` (`generic`)，同时输出 **EFI** 与 **Legacy BIOS** 镜像（SquashFS + Ext4，64 MB 内核分区 / 512 MB 根分区）。
-- 编译器特调：`CONFIG_TARGET_OPTIONS=y`，`CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"`（解锁 SSE4.2 / POPCNT / CMPXCHG16B，兼顾主流软路由兼容性与转发吞吐）。
+- 编译器特调：`CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y` + `CONFIG_TARGET_OPTIONS=y` + `CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"`（解锁 SSE4.2 / POPCNT / CMPXCHG16B，兼顾主流软路由兼容性与转发吞吐）。
 - 内核 Kconfig 特调：`CONFIG_PCIEASPM_PERFORMANCE=y`（关闭 PCIe ASPM 节能休眠，消除 2.5G/10G PCIe 网卡 L0s/L1 唤醒延迟抖动）。
 
 ### 2.2 电犀牛 R66S（`configs/r66s.config` + `target/linux/rockchip/armv8/config-7.3`）
@@ -27,7 +31,7 @@
   - **SoC**：Rockchip RK3568（4 × Cortex-A55 @ 2.0 GHz，ARMv8.2-A + Crypto + CRC）
   - **网络**：2 × Realtek RTL8125B 2.5GbE（PCIe，主线 `kmod-r8169`）
   - **存储与接口**：Micro-SDXC 卡槽、2 × USB 3.0（XHCI/DWC3 Host）、1 × Reset 按键
-- 编译器特调：`CONFIG_TARGET_OPTIONS=y`，`CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mcpu=cortex-a55+crypto+crc"`（直接启用 Cortex-A55 硬件加解密与 CRC 指令集）。
+- 编译器特调：`CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y` + `CONFIG_TARGET_OPTIONS=y` + `CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -mcpu=cortex-a55+crypto+crc"`（`-O2` 性能优先 + 直接启用 Cortex-A55 硬件加解密与 CRC 指令集）。
 - **硬性双层硬件精简原则（软件包层 + 内核 `vmlinux` Kconfig 层同时剔除）**：
   - **剔除非 RK3568 的其他 Rockchip SoC 内核驱动**：关闭 `CLK_RK3328` / `CLK_RK3368` / `CLK_RK3399` / `CLK_RK3528` / `CLK_RK3576` / `CLK_RK3588`、`PCIE_ROCKCHIP_HOST`（RK3399 老 PCIe）、`ARM_SCPI_CPUFREQ` / `ARM_SCMI_CPUFREQ` / `REGULATOR_ARM_SCMI`。
   - **剔除 R66S 不存在的硬件子系统**：
