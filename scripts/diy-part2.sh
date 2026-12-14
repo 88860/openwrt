@@ -184,7 +184,7 @@ if uci -q get dhcp.lan >/dev/null 2>&1; then
   uci set dhcp.lan.ra='server'
   uci set dhcp.lan.dhcpv6='server'
   uci set dhcp.lan.ra_slaac='1'
-  uci set dhcp.lan.ra_default='1'
+  uci set dhcp.lan.ra_default='0'
   uci set dhcp.lan.ra_lifetime='1800'
   uci set dhcp.lan.dns_service='1'
   uci -q delete dhcp.lan.ra_flags
@@ -250,15 +250,17 @@ for txq in /sys/class/net/"${INTERFACE}"/queues/tx-*; do
 done
 EOF
 
-  cat << 'EOF' > files/etc/uci-defaults/98-r66s-cpufreq
-#!/bin/sh
-if [ -d /sys/devices/system/cpu/cpufreq/policy0 ]; then
-  echo schedutil > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || true
-  if [ -w /sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us ]; then
-    echo 500 > /sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us 2>/dev/null || true
-  fi
+  # 使用 OpenWrt 原生 /etc/rc.local 持久化写入 Linux 7.3 schedutil rate_limit_us=500
+  # （schedutil 调度器本身已在内核编译期设为默认，重启持久生效且零自定义 init 服务）
+  mkdir -p files/etc
+  cat << 'EOF' > files/etc/rc.local
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+if [ -w /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us ]; then
+	echo 500 > /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us 2>/dev/null || true
 fi
+
 exit 0
 EOF
-  chmod +x files/etc/uci-defaults/98-r66s-cpufreq
 fi

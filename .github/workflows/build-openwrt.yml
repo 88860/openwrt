@@ -152,6 +152,9 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
+          # 精准移除 feeds/video 中上游含 Kconfig 循环依赖报错且软路由无用的 qt5/qt6 目录
+          # （保留 libmesa/libwayland/libgraphene 满足 gst1-plugins-base 跨源索引零警告）
+          rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6
           # 首次 install 建立全量软链接；复检一次以验证软链就绪后无任何真实缺失依赖警告
           ./scripts/feeds install -a
           ./scripts/feeds install -a 2>&1 | tee ../feeds-install-verify.log

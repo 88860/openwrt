@@ -179,8 +179,14 @@ if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.3" ]; th
   # 关闭 PCIe ASPM 节能休眠，消除 2.5G/10G PCIe 网卡 L0s/L1 唤醒延迟抖动
   update_kconfig "./target/linux/x86/64/config-7.3" \
     "CONFIG_PCIEASPM_PERFORMANCE=y" \
-    "!CONFIG_PCIEASPM_DEFAULT"
-  echo "[kernel-7.3] Applied x86/64 kernel Kconfig tuning (PCIEASPM_PERFORMANCE)"
+    "!CONFIG_PCIEASPM_DEFAULT" \
+    "!CONFIG_AGP" \
+    "!CONFIG_AGP_INTEL" \
+    "!CONFIG_CDROM" \
+    "!CONFIG_DRM_ACCEL" \
+    "!CONFIG_PNP_DEBUG_MESSAGES" \
+    "!CONFIG_XEN_DEBUG_FS"
+  echo "[kernel-7.3] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
 fi
 
 if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/config-7.3" ]; then
@@ -222,8 +228,31 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_LEDS_SYSCON" \
     "!CONFIG_LEDS_TRIGGER_CPU" \
     "!CONFIG_LEDS_TRIGGER_PANIC" \
-    "!CONFIG_PHYLIB_LEDS"
-  echo "[kernel-7.3] Applied R66S kernel-level hardware pruning & PCIEASPM_PERFORMANCE"
+    "!CONFIG_PHYLIB_LEDS" \
+    "CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y" \
+    "!CONFIG_CLK_RK3308" \
+    "!CONFIG_CLK_RK3562" \
+    "!CONFIG_ROCKCHIP_ERRATUM_3588001" \
+    "!CONFIG_NET_DSA" \
+    "!CONFIG_NET_DSA_MT7530" \
+    "!CONFIG_NET_DSA_MT7530_MDIO" \
+    "!CONFIG_NET_DSA_MT7530_MMIO" \
+    "!CONFIG_NET_DSA_TAG_MTK" \
+    "!CONFIG_MTK_NET_PHYLIB" \
+    "!CONFIG_EMAC_ROCKCHIP" \
+    "!CONFIG_NET_VENDOR_ALIBABA" \
+    "!CONFIG_NET_VENDOR_MUCSE" \
+    "!CONFIG_NET_VENDOR_ZTE" \
+    "!CONFIG_NET_SELFTESTS" \
+    "!CONFIG_BACKLIGHT_PWM" \
+    "!CONFIG_PHY_ROCKCHIP_DP" \
+    "!CONFIG_PHY_ROCKCHIP_TYPEC" \
+    "!CONFIG_SCSI_UFS_ROCKCHIP" \
+    "!CONFIG_INPUT_FF_MEMLESS" \
+    "!CONFIG_INPUT_MATRIXKMAP" \
+    "!CONFIG_PCI_STUB" \
+    "!CONFIG_THERMAL_EMULATION"
+  echo "[kernel-7.3] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 
 # ---------------------------------------------------------------------------

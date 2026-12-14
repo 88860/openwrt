@@ -2,11 +2,13 @@
 set -euo pipefail
 
 # 在 ./scripts/feeds update -a 之前执行
-# 保留官方原生核心 feeds（packages / luci / routing），
-# 剔除纯软路由无用的 video（Qt5/Qt6/DRM/X11，且上游含 Kconfig 循环依赖报错）与 telephony（VoIP）源。
+# 保留官方原生核心 feeds（packages / luci / routing / video），
+# 仅剔除无任何跨源依赖且纯软路由无用的 telephony（VoIP）源；
+# video 源保留以满足 gst1-plugins-base 的 libmesa/libwayland/libgraphene 跨源索引，
+# 上游含 Kconfig 循环依赖报错的 qt5/qt6 目录在 feeds update 后精准剔除。
 if [ -f "./feeds.conf.default" ]; then
-  sed -i -E '/^src-git(-full)?[[:space:]]+(video|telephony)[[:space:]]/d' ./feeds.conf.default
-  echo "[diy-part1] Pruned unused feeds (video, telephony); active feeds:"
+  sed -i -E '/^src-git(-full)?[[:space:]]+telephony[[:space:]]/d' ./feeds.conf.default
+  echo "[diy-part1] Pruned unused telephony feed; active feeds:"
   cat ./feeds.conf.default
 else
   echo "Error: feeds.conf.default not found." >&2
