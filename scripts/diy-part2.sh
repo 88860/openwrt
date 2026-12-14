@@ -149,6 +149,12 @@ uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].log_size='128'
 uci commit system
 
+# 默认主题保持官方 bootstrap，界面语言锁定单简体中文
+if uci -q get luci.main >/dev/null 2>&1; then
+  uci set luci.main.lang='zh_cn'
+  uci commit luci
+fi
+
 # 使用 OpenWrt 原生 /etc/modules.d/ 传参机制设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
 if [ -f /etc/modules.d/nf-conntrack ]; then
   sed -i 's/^nf_conntrack.*/nf_conntrack hashsize=${CONNTRACK_HASH}/' /etc/modules.d/nf-conntrack

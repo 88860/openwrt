@@ -79,9 +79,11 @@
 
 ---
 
-## 6. LuCI 界面精简
+## 6. LuCI 界面、主题与语言
 
-- 彻底剔除 LuCI **「系统 -> LED 配置」** 菜单（移除 `luci-mod-system.json` 中的 `admin/system/leds` 条目并删除 `leds.js`）。
+- **默认主题**：保持官方原生 `luci-theme-bootstrap`，不引入第三方主题包。
+- **单简体中文**：仅编译简体中文语言包（`zh-cn`）并锁定默认语言 `luci.main.lang='zh_cn'`。
+- **菜单精简**：彻底剔除 LuCI **「系统 -> LED 配置」** 菜单（移除 `luci-mod-system.json` 中的 `admin/system/leds` 条目并删除 `leds.js`）。
 
 ---
 
