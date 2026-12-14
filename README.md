@@ -1,29 +1,25 @@
-# OpenWrt 原生固件自动构建（x86/64 · main）
+# OpenWrt (`main` + Linux 7.3.8 · x86_64 & 电犀牛 R66S)
 
-基于官方原生 [openwrt/openwrt](https://github.com/openwrt/openwrt) `main`（SNAPSHOT）分支的 **x86/64** 固件 GitHub Actions 自动构建仓库，零第三方魔改源，纯净可控。
+基于官方原生 `openwrt/openwrt` (`main`) 源码树，仅叠加 **Linux 7.3.8** 内核树（不替换官方用户态、工具链、feeds 与 `firewall4`），通过 GitHub Actions 自动构建双架构固件。
 
-## 内置内容
-- **引导与分区**：同时输出 **EFI** 与 **Legacy BIOS** 镜像，均提供 **SquashFS**（支持重置恢复出厂）与 **Ext4**（便于直接调整分区大小）版本；默认内核分区 `64 MB`、根分区 `512 MB`。
-- **Web 管理**：官方 LuCI + HTTPS（`luci-ssl`）+ 简体中文语言包。
-- **网卡驱动**：Intel（`e1000` / `e1000e` / `igb` / `igc` 2.5G / `ixgbe` 10G）、Realtek（`r8169` / `rtl8152`）、虚拟化（`virtio-net` / `vmxnet3`）。
-- **存储与工具**：NVMe / USB 存储、`ext4` / `vfat` / `exfat`、`block-mount`、`lsblk`、`parted`、`resize2fs`、`curl`、`htop`、`iperf3`、`ethtool`、`openssh-sftp-server`。
-- **默认设置**：管理地址 `192.168.1.1`（可在触发构建时自定义），时区 `Asia/Shanghai`（CST-8），初始无密码。
+## 支持目标
 
-## 开始构建
-1. 打开本仓库的 **Actions → Build Vanilla OpenWrt (x86_64 main)**。
-2. 点击 **Run workflow**，按需修改默认 LAN IP、主机名或是否发布到 Releases。
-3. 首次全新编译约需 45–90 分钟（已启用 `ccache`，后续增量编译会明显提速）。
-4. 构建完成后，在 **Releases** 或本次运行的 **Artifacts** 中下载固件。
+| 目标 | 架构 / 配置文件 | 固件特性 |
+| :--- | :--- | :--- |
+| **x86/64** | `configs/x86_64.config` | 同时输出 EFI 与 Legacy BIOS（SquashFS + Ext4，64 MB 内核 / 512 MB 根分区），内置 Intel/Realtek/VirtIO/VMXNET3 网卡驱动与 NVMe/USB 工具 |
+| **电犀牛 R66S** | `configs/r66s.config` | `rockchip/armv8` (`lunzn_fastrhino-r66s`，RK3568)，内置双 2.5G `kmod-r8169` 驱动、`schedutil` 调频优化与存储扩容工具 |
 
-## 镜像选择说明
-| 文件名关键字 | 引导方式 | 文件系统 | 适用场景 |
-| --- | --- | --- | --- |
-| `squashfs-combined-efi.img.gz` | UEFI | SquashFS | 现代软路由 / PVE UEFI 虚拟机（推荐，支持恢复出厂） |
-| `squashfs-combined.img.gz` | Legacy BIOS | SquashFS | 老主板 / 传统 BIOS 虚拟机 |
-| `ext4-combined-efi.img.gz` | UEFI | Ext4 | 需要直接读写扩容根分区的 UEFI 设备 |
-| `ext4-combined.img.gz` | Legacy BIOS | Ext4 | 需要直接读写扩容根分区的 BIOS 设备 |
+## 核心特性
 
-## 自定义扩展
-- **增删软件包**：直接编辑 [`configs/x86_64.config`](configs/x86_64.config)。
-- **追加自定义 Feed**：编辑 [`scripts/diy-part1.sh`](scripts/diy-part1.sh)。
-- **修改默认系统配置**：编辑 [`scripts/diy-part2.sh`](scripts/diy-part2.sh)。
+- **Linux 7.3.8 内核**：仅从 OpenWrt 社区迁移分支 (`openwrt-migration/openwrt73`) 叠加 `7.3.8` 内核树与内核构建定义，完整保留官方 `main` 主线。
+- **内核原生 BBRv3**：集成 Linux 7.3 BBRv3 补丁，默认开启 `bbr` 拥塞控制与 `fq` 队列调度。
+- **最新 `firewall4` (`nftables`) + 原生 FullCone NAT**：严格保持纯 `nftables` 架构（不引入 `iptables` / SFE），集成 SONiC FullCone 内核、用户态与 LuCI 开关，默认开启 Software Flow Offloading 与 WAN 口 FullCone NAT。
+- **高吞吐调优**：默认开启 `irqbalance`、`Packet Steering (RPS)`、网桥免过防火墙（`bridge-nf-call-* = 0`）、高连接跟踪上限（`131072`）、`TCP Fast Open` 与 2.5G/10G 缓冲区调优。
+- **精简界面**：彻底移除 LuCI `系统 -> LED 配置` 菜单与对应前端视图。
+- **真 0 警告门禁**：工作流内置 `shellcheck`、`feeds`、`make defconfig` 与内核补丁 0-fuzz 审计；严禁任何掩盖/过滤警告的行为，所有项目边界规则记录于 [`BOUNDARIES.md`](BOUNDARIES.md)。
+
+## 触发构建
+
+1. 进入仓库 **Actions** → **Build OpenWrt main (Linux 7.3.8 · x86_64 & R66S)**。
+2. 点击 **Run workflow**，选择目标架构（`all`、`x86_64` 或 `r66s`），按需调整默认 LAN IP 与主机名。
+3. 构建完成后可在 **Releases** 或当次运行的 **Artifacts** 中下载 `.img.gz` 固件与 `SHA256SUMS.txt`。

@@ -1,8 +1,16 @@
-name: Build Vanilla OpenWrt (x86_64 main)
+name: Build OpenWrt main (Linux 7.3.8 · x86_64 & R66S)
 
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: "构建目标架构"
+        type: choice
+        default: "all"
+        options:
+          - all
+          - x86_64
+          - r66s
       lan_ip:
         description: "默认管理口 LAN IP"
         required: false
@@ -24,8 +32,37 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  lint:
+    name: Static Lint (0-Warning Gate)
     runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run shellcheck on custom scripts
+        run: |
+          shellcheck -S warning scripts/*.sh
+
+  build:
+    name: Build (${{ matrix.profile }})
+    needs: lint
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: x86_64
+            kernel_arch: x86
+            target_dir: x86/64
+            image_glob: "*combined*.img.gz"
+            display_name: "x86/64 (EFI + Legacy BIOS)"
+          - profile: r66s
+            kernel_arch: rockchip
+            target_dir: rockchip/armv8
+            image_glob: "*lunzn_fastrhino-r66s*.img.gz"
+            display_name: "电犀牛 R66S (Rockchip RK3568 ARMv8)"
+    if: inputs.target == 'all' || inputs.target == matrix.profile || inputs.target == ''
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -49,7 +86,7 @@ jobs:
             build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git \
             libncurses-dev libssl-dev python3-setuptools \
-            rsync swig unzip zlib1g-dev file wget ccache zstd qemu-utils
+            rsync swig unzip zlib1g-dev file wget curl ccache zstd qemu-utils
 
       - name: Clone official OpenWrt (main)
         run: |
@@ -62,48 +99,79 @@ jobs:
         uses: actions/cache@v4
         with:
           path: openwrt/.ccache
-          key: openwrt-main-x86_64-ccache-${{ hashFiles('configs/x86_64.config') }}
+          key: openwrt-7.3.8-${{ matrix.profile }}-ccache-${{ hashFiles('configs/*.config', 'scripts/apply-kernel-7.3.sh') }}
           restore-keys: |
-            openwrt-main-x86_64-ccache-
+            openwrt-7.3.8-${{ matrix.profile }}-ccache-
 
-      - name: Run diy-part1 & update feeds
+      - name: Run diy-part1 & update feeds (0-warning audit)
         working-directory: openwrt
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
+          ./scripts/feeds install -a 2>&1 | tee ../feeds-install.log
+          echo "=== Feeds Warning Audit ==="
+          if grep -E "WARNING:|ERROR:" ../feeds-update.log ../feeds-install.log; then
+            echo "Detected warnings/errors during feeds update/install."
+            exit 1
+          fi
+          echo "Feeds audit passed: 0 warnings."
 
-      - name: Apply diy-part2 & load x86_64 config
+      - name: Overlay Linux 7.3.8 + BBRv3 + nftables FullCone NAT
+        working-directory: openwrt
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/apply-kernel-7.3.sh" "${{ matrix.kernel_arch }}"
+
+      - name: Apply diy-part2 & validate defconfig (0-warning gate)
         working-directory: openwrt
         env:
+          OPENWRT_TARGET: ${{ matrix.profile }}
           OPENWRT_LAN_IP: ${{ inputs.lan_ip || '192.168.1.1' }}
           OPENWRT_HOSTNAME: ${{ inputs.hostname || 'OpenWrt' }}
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
-          cp "$GITHUB_WORKSPACE/configs/x86_64.config" .config
+          cp "$GITHUB_WORKSPACE/configs/${{ matrix.profile }}.config" .config
           if [ "${{ inputs.enable_ccache }}" != "false" ]; then
             echo "CONFIG_CCACHE=y" >> .config
           fi
-          make defconfig
+          make defconfig 2>&1 | tee ../defconfig.log
+          echo "=== defconfig Warning Audit ==="
+          if grep -iE "warning:|override|not found" ../defconfig.log; then
+            echo "Detected warnings in make defconfig — must fix root cause."
+            exit 1
+          fi
+          echo "defconfig audit passed: 0 warnings."
 
-      - name: Download package sources
+      - name: Download package & kernel sources
         working-directory: openwrt
         run: |
           make download -j"$(nproc)"
           find dl -size -1024c -exec ls -l {} \; -delete
 
+      - name: Prepare & verify Linux 7.3.8 kernel patches (0-fuzz audit)
+        working-directory: openwrt
+        run: |
+          make tools/install -j"$(nproc)"
+          make toolchain/install -j"$(nproc)"
+          make target/linux/prepare V=s 2>&1 | tee ../kernel-prepare.log
+          echo "=== Kernel Patch Audit ==="
+          if grep -iE "Hunk #[0-9]+ succeeded .* fuzz|FAILED|rejected" ../kernel-prepare.log; then
+            echo "Detected kernel patch fuzz or rejection — must fix root cause."
+            exit 1
+          fi
+          echo "Kernel 7.3.8 + BBRv3 + FullCone patch audit passed cleanly."
+
       - name: Compile OpenWrt firmware
         working-directory: openwrt
         run: |
-          echo "Building with $(nproc) threads..."
+          echo "Building ${{ matrix.profile }} with $(nproc) threads..."
           make -j"$(nproc)" || make -j1 V=s
 
       - name: Collect firmware images
         run: |
           mkdir -p firmware
-          TARGET_DIR="openwrt/bin/targets/x86/64"
+          TARGET_DIR="openwrt/bin/targets/${{ matrix.target_dir }}"
           ls -lh "${TARGET_DIR}"
-          cp "${TARGET_DIR}"/*combined*.img.gz firmware/
+          cp "${TARGET_DIR}"/${{ matrix.image_glob }} firmware/
           cp "${TARGET_DIR}/sha256sums" firmware/ || true
           cp "${TARGET_DIR}/config.buildinfo" firmware/ || true
           (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
@@ -112,7 +180,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-main-x86_64-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
           path: firmware/
           retention-days: 14
 
@@ -120,13 +188,16 @@ jobs:
         if: inputs.upload_release != false
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: openwrt-main-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
-          name: OpenWrt main (x86_64) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
+          tag_name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: OpenWrt main · Linux 7.3.8 (${{ matrix.profile }}) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
           body: |
-            - **源码分支**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
-            - **目标平台**：`x86/64`（同时包含 EFI 与 Legacy BIOS 镜像，SquashFS + Ext4）
+            - **源码底座**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
+            - **Linux 内核**：`Linux 7.3.8`（仅叠加内核树，用户态/工具链/feeds 保持官方原版）
+            - **目标设备**：${{ matrix.display_name }}
+            - **拥塞控制与防火墙**：原生内核 `BBRv3 + fq`、`firewall4` (`nftables`) + 原生 `FullCone NAT` + `Software Flow Offloading`
+            - **性能优化**：`irqbalance`、`Packet Steering (RPS)`、`sysctl` 2.5G/10G 协议栈调优、网桥免过防火墙
+            - **界面精简**：彻底剔除 LuCI `系统 -> LED 配置` 菜单
             - **默认管理口**：`http://${{ inputs.lan_ip || '192.168.1.1' }}`（初始无密码，首次登录请立即设置 root 密码）
-            - **内置组件**：官方 LuCI（含 HTTPS 与简体中文）、IPv6、Intel/Realtek/虚拟化常用网卡驱动、NVMe/USB 存储与扩容工具
           files: |
             firmware/*.img.gz
             firmware/SHA256SUMS.txt
