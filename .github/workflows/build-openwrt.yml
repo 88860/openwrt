@@ -179,7 +179,7 @@ jobs:
           make toolchain/install -j"${BUILD_JOBS}" || make toolchain/install -j1 V=s
           make target/linux/prepare -j"${BUILD_JOBS}" V=s 2>&1 | tee ../kernel-prepare.log
           echo "=== Kernel Patch Audit ==="
-          if grep -iE "Hunk #[0-9]+ succeeded .* fuzz|FAILED|rejected" ../kernel-prepare.log; then
+          if grep -E "^(Hunk #[0-9]+ (FAILED|succeeded .*with fuzz)|[0-9]+ out of [0-9]+ hunks? FAILED|Patch failed|saving rejects to file)" ../kernel-prepare.log; then
             echo "Detected kernel patch fuzz or rejection — must fix root cause."
             exit 1
           fi
