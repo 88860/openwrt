@@ -19,10 +19,12 @@ if [ "${TARGET_PROFILE}" = "r66s" ]; then
   # 兼顾 R66S 1GB/2GB 内存版本：65536 条连接 + 16384 哈希桶（精确 4:1，约占 22MB，无内存压力）
   CONNTRACK_MAX="65536"
   CONNTRACK_HASH="16384"
+  TW_BUCKETS="16384"
 else
   # x86_64 软路由：131072 条连接 + 32768 哈希桶（精确 4:1）
   CONNTRACK_MAX="131072"
   CONNTRACK_HASH="32768"
+  TW_BUCKETS="32768"
 fi
 
 echo "[diy-part2] Target: ${TARGET_PROFILE}, LAN IP: ${LAN_IP}, Hostname: ${HOSTNAME}, Conntrack: ${CONNTRACK_MAX}/${CONNTRACK_HASH}"
@@ -59,23 +61,32 @@ if [ -f "${LEDS_VIEW}" ]; then
   echo "[diy-part2] Removed ${LEDS_VIEW}"
 fi
 
-# 3. Linux 7.3.8 现代大小包转发 + IPv4/IPv6 双栈防溢出 + 7×24 长期稳态 sysctl
-mkdir -p files/etc/sysctl.d
-cat << EOF > files/etc/sysctl.d/99-openwrt-tuning.conf
-# BBRv3 + FQ 精确 Pacing（内核编译期已默认，此处作为运行时显式保障）
+# 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
+#    覆盖拨号主路由 / 旁路由 / 代理客户端（VLESS TCP + Hysteria2 QUIC/UDP）全场景
+mkdir -p files/etc
+cat << EOF > files/etc/sysctl.conf
+# BBRv3 + FQ 精确 Pacing + ECN 协商（充分发挥 Linux 7.3.8 BBRv3 拥塞响应）
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_ecn = 1
 
-# Linux 7.x 小包转发核心：NAPI 轮询预算 + GRO 批量提交（降低协议栈入口与软中断开销）
+# Linux 7.x 大小包转发核心：NAPI 轮询预算 + GRO 批量提交
 net.core.netdev_budget = 600
 net.core.netdev_budget_usecs = 8000
 net.core.dev_weight = 64
 net.core.gro_normal_batch = 16
 net.core.netdev_max_backlog = 16384
 
-# 全链路 IPv4/IPv6 双栈转发与邻居表防溢出（解决 IPv6 隐私扩展长期开机 ndisc_cache overflow 断网）
+# 拨号主路由 / 旁路由 / 代理客户端（TPROXY/TUN）全链路双栈转发与防丢包
+net.ipv4.ip_forward = 1
+net.ipv4.conf.all.rp_filter = 0
+net.ipv4.conf.default.rp_filter = 0
 net.ipv6.conf.all.forwarding = 1
 net.ipv6.conf.default.forwarding = 1
+net.ipv6.conf.all.accept_ra = 2
+net.ipv6.conf.default.accept_ra = 2
+
+# IPv4/IPv6 邻居表防溢出（解决长期开机 IPv6 隐私扩展 ndisc_cache overflow 断网）
 net.ipv4.neigh.default.gc_thresh1 = 512
 net.ipv4.neigh.default.gc_thresh2 = 2048
 net.ipv4.neigh.default.gc_thresh3 = 4096
@@ -83,25 +94,39 @@ net.ipv6.neigh.default.gc_thresh1 = 512
 net.ipv6.neigh.default.gc_thresh2 = 2048
 net.ipv6.neigh.default.gc_thresh3 = 4096
 
-# 连接跟踪上限与超时回收（配合原生 modules.d hashsize 保持 4:1 最佳桶深比）
+# 连接跟踪上限与超时回收（配合原生 modules.d 4:1 hashsize；UDP 流 180s 防 HY2/游戏断流）
 net.netfilter.nf_conntrack_max = ${CONNTRACK_MAX}
 net.netfilter.nf_conntrack_tcp_timeout_established = 7200
 net.netfilter.nf_conntrack_udp_timeout = 30
-net.netfilter.nf_conntrack_udp_timeout_stream = 120
+net.netfilter.nf_conntrack_udp_timeout_stream = 180
 
-# 大包与 2.5G/10G 高速链路缓冲区及现代 TCP 行为调优
+# UDP / QUIC (Hysteria2) 与 2.5G/10G 高速链路缓冲区调优
 net.core.somaxconn = 4096
 net.core.optmem_max = 65536
+net.core.rmem_default = 1048576
+net.core.wmem_default = 1048576
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
+net.ipv4.udp_rmem_min = 16384
+net.ipv4.udp_wmem_min = 16384
+
+# TCP (VLESS / TLS / BBRv3) 高并发低延迟调优
 net.ipv4.tcp_rmem = 4096 131072 16777216
 net.ipv4.tcp_wmem = 4096 65536 16777216
+net.ipv4.tcp_notsent_lowat = 131072
 net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_max_tw_buckets = ${TW_BUCKETS}
+net.ipv4.ip_local_port_range = 10240 65535
 net.ipv4.tcp_fin_timeout = 15
+net.ipv4.tcp_keepalive_time = 600
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 3
 
-# 7x24 长期开机稳定性加固：原子内存预留防 DMA 分配失败、I/O 脏页限流、异常自动复位不假死
+# 7x24 长期开机稳定性加固：原子内存预留防 DMA 分配失败、I/O 脏页限流、异常自动复位
 vm.min_free_kbytes = 16384
 vm.dirty_ratio = 15
 vm.dirty_background_ratio = 5

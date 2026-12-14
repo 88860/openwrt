@@ -251,7 +251,18 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_INPUT_FF_MEMLESS" \
     "!CONFIG_INPUT_MATRIXKMAP" \
     "!CONFIG_PCI_STUB" \
-    "!CONFIG_THERMAL_EMULATION"
+    "!CONFIG_THERMAL_EMULATION" \
+    "!CONFIG_MFD_RK8XX_SPI" \
+    "!CONFIG_REGULATOR_PWM" \
+    "!CONFIG_PWM_ROCKCHIP" \
+    "!CONFIG_PHY_ROCKCHIP_PCIE" \
+    "!CONFIG_MMC_SDHCI_OF_DWCMSHC" \
+    "!CONFIG_MMC_SDHCI_OF_ARASAN" \
+    "!CONFIG_USB_EHCI_HCD" \
+    "!CONFIG_USB_OHCI_HCD" \
+    "!CONFIG_SPI_ROCKCHIP" \
+    "!CONFIG_SPI_ROCKCHIP_SFC" \
+    "!CONFIG_MTD_SPI_NOR"
   echo "[kernel-7.3] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 
