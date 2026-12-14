@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # 在 ./scripts/feeds install -a 之后、make defconfig 之前执行
-# 基于 Linux 7.3.8 新内核机制与 7×24 长期无故障运行标准设计：
+# 绝对原生原则：零新增自定义守护进程/init 服务，仅使用 OpenWrt 原生 uci-defaults / sysctl.d / hotplug.d / modules.d
 # 1. 自定义默认 LAN IP 与主机名
 # 2. 彻底剔除 LuCI「系统 -> LED 配置」菜单（admin/system/leds 与 leds.js）
-# 3. 写入 Linux 7.3.8 现代大小包转发 + 双栈防溢出 + 长期稳定性 sysctl
-# 4. 写入 conntrack 4:1 哈希桶配比与按需网桥卸载服务
-# 5. 写入物理网卡热插拔稳态调优（安全封顶 Ring Buffer <= 1024 + 关闭 2.5G EEE 节能）
+# 3. 写入 Linux 7.3.8 现代大小包转发 + 双栈防溢出 + 7×24 长期稳态 sysctl
+# 4. 写入物理网卡热插拔稳态调优（安全封顶 Ring Buffer <= 1024 + 关闭 2.5G EEE 节能）
+# 5. 通过 OpenWrt 原生 /etc/modules.d/ 传参设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
 # 6. 写入全链路 IPv4/IPv6 双栈与双栈 DNS、firewall4 Flow Offloading + FullCone NAT 默认配置
 # 7. 双平台多核调度特调（x86_64: irqbalance + RPS；R66S: 双 2.5G 精确 SMP 硬中断绑核 + RPS/XPS）
 
@@ -83,7 +83,7 @@ net.ipv6.neigh.default.gc_thresh1 = 512
 net.ipv6.neigh.default.gc_thresh2 = 2048
 net.ipv6.neigh.default.gc_thresh3 = 4096
 
-# 连接跟踪上限与超时回收（配合启动服务保持 4:1 哈希桶深比）
+# 连接跟踪上限与超时回收（配合原生 modules.d hashsize 保持 4:1 最佳桶深比）
 net.netfilter.nf_conntrack_max = ${CONNTRACK_MAX}
 net.netfilter.nf_conntrack_tcp_timeout_established = 7200
 net.netfilter.nf_conntrack_udp_timeout = 30
@@ -110,27 +110,7 @@ kernel.panic = 10
 kernel.panic_on_oops = 1
 EOF
 
-# 4. 开机初始化服务：精确 4:1 conntrack hashsize + 按需关闭 br_netfilter（零无效路径报错）
-mkdir -p files/etc/init.d
-cat << EOF > files/etc/init.d/conntrack-tuning
-#!/bin/sh /etc/rc.common
-
-START=19
-
-start() {
-  if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
-    echo ${CONNTRACK_HASH} > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
-  fi
-  for key in bridge-nf-call-iptables bridge-nf-call-ip6tables bridge-nf-call-arptables; do
-    if [ -w "/proc/sys/net/bridge/\${key}" ]; then
-      echo 0 > "/proc/sys/net/bridge/\${key}" 2>/dev/null || true
-    fi
-  done
-}
-EOF
-chmod +x files/etc/init.d/conntrack-tuning
-
-# 5. 物理网卡热插拔稳态调优：安全封顶 Ring Buffer (<=1024 防 DMA 耗尽/TX hang) + 关闭 2.5G EEE 节能
+# 4. 物理网卡热插拔稳态调优：安全封顶 Ring Buffer (<=1024 防 DMA 耗尽/TX hang) + 关闭 2.5G EEE 节能
 mkdir -p files/etc/hotplug.d/net
 cat << 'EOF' > files/etc/hotplug.d/net/99-nic-tuning
 #!/bin/sh
@@ -158,9 +138,9 @@ fi
 ethtool --set-eee "${INTERFACE}" eee off 2>/dev/null || true
 EOF
 
-# 6. 首次启动默认 UCI 配置：时区、固定内存环形日志、全链路双栈与双栈 DNS、firewall4 Flow Offloading + FullCone
+# 5. 首次启动默认 UCI 与原生 modules.d 配置（一次性执行后由 OpenWrt 自动清理，零自定义常驻服务）
 mkdir -p files/etc/uci-defaults
-cat << 'EOF' > files/etc/uci-defaults/99-custom-defaults
+cat << EOF > files/etc/uci-defaults/99-custom-defaults
 #!/bin/sh
 
 # 时区 Asia/Shanghai + 固定 128KB 内存环形日志（保护 TF 卡寿命、防止长期开机日志撑爆内存）
@@ -169,9 +149,12 @@ uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].log_size='128'
 uci commit system
 
-# 启用 conntrack 4:1 哈希桶与按需网桥卸载服务
-if [ -x /etc/init.d/conntrack-tuning ]; then
-  /etc/init.d/conntrack-tuning enable
+# 使用 OpenWrt 原生 /etc/modules.d/ 传参机制设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
+if [ -f /etc/modules.d/nf-conntrack ]; then
+  sed -i 's/^nf_conntrack.*/nf_conntrack hashsize=${CONNTRACK_HASH}/' /etc/modules.d/nf-conntrack
+fi
+if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
+  echo ${CONNTRACK_HASH} > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
 fi
 
 # 全链路双栈网络配置：LAN 分配 /64 公网前缀，WAN6 自动申请地址与前缀，开启 Packet Steering
@@ -184,9 +167,6 @@ fi
 uci commit network
 
 # 全链路双栈 DNS 与 RA/DHCPv6 服务（dnsmasq-full + odhcpd-ipv6only）
-# - 禁止过滤 AAAA 记录，完整支持双栈解析
-# - localservice=1 防止公网 IPv6 DNS 放大攻击
-# - LAN 下发 RA + DHCPv6（含路由器自身 IPv6 DNS），ra_lifetime=1800 防止运营商换前缀后终端断网
 if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
   uci set dhcp.@dnsmasq[0].filter_aaaa='0'
   uci set dhcp.@dnsmasq[0].localservice='1'
@@ -211,7 +191,7 @@ uci commit dhcp
 if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
   uci set firewall.@defaults[0].flow_offloading='1'
   uci set firewall.@defaults[0].fullcone='1'
-  if [ "$(uci -q get firewall.@zone[1].name)" = "wan" ]; then
+  if [ "\$(uci -q get firewall.@zone[1].name)" = "wan" ]; then
     uci set firewall.@zone[1].fullcone='1'
     uci set firewall.@zone[1].mtu_fix='1'
   fi
@@ -228,7 +208,7 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-custom-defaults
 
-# 7. 电犀牛 R66S (RK3568 4x Cortex-A55 + 双 2.5G RTL8125B) 专属硬中断精确绑核 + RPS/XPS + 调频特调
+# 6. 电犀牛 R66S (RK3568 4x Cortex-A55 + 双 2.5G RTL8125B) 专属硬中断精确绑核 + RPS/XPS + 调频特调
 if [ "${TARGET_PROFILE}" = "r66s" ]; then
   cat << 'EOF' > files/etc/hotplug.d/net/45-r66s-smp-affinity
 #!/bin/sh

@@ -1,11 +1,12 @@
 # 项目边界与维护准则（BOUNDARIES）
 
-本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、内核原生移植、内核级硬件裁剪、全链路双栈与双栈 DNS、现代 Linux 7.x 性能特调、7×24 长期稳定性与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
+本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、绝对原生原则、内核原生移植、内核级硬件裁剪、全链路双栈与双栈 DNS、现代 Linux 7.x 性能特调、7×24 长期稳定性与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
 
 ---
 
-## 1. 源码底座与全栈最新策略（Rolling Latest）
+## 1. 绝对原生与全栈最新策略（Absolute Native · Rolling Latest）
 
+- **绝对原生铁律**：所有系统配置与性能调优**严格只使用 OpenWrt 官方原生机制**（`uci-defaults`、`sysctl.d`、`hotplug.d`、`modules.d`、`procd` 原生看门狗等）与主线 Linux 内核原生能力，**零新增自定义常驻守护进程、零新增自定义 `/etc/init.d/` 服务、零第三方魔改封装**。
 - **OpenWrt 主线最新**：用户态、工具链、官方 feeds（`packages`、`luci`、`routing` 等）与默认软件包始终跟随官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新版本，**禁止切换至 LEDE 或其他魔改发行版底座**。
 - **Linux 内核自主原生移植并跟进最新稳定版**：不等待 OpenWrt 官方滞后升级内核，自主移植并持续跟进 `kernel.org` 最新 Stable 内核（当前为 **Linux 7.3.8**）。完整叠加通用及子目标内核树（`target/linux/generic/*-7.3`、`target/linux/x86/{Makefile,config-7.3,patches-7.3,64/config-7.3}`、`target/linux/rockchip/{Makefile,patches-7.3,armv8/config-7.3}`、`include/kernel.mk`、`include/image.mk`、`package/kernel/linux/modules/`），保持官方 `main` 其余部分原汁原味。
 - **全部组件与 CI 依赖用最新**：用到的软件包、补丁与 GitHub Actions（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）均保持最新稳定版本。
@@ -34,7 +35,7 @@
     - 无 eMMC / USBDP / Type-C PD / USB Gadget（关闭 `PHY_ROCKCHIP_EMMC` / `PHY_ROCKCHIP_USBDP` / `TYPEC_FUSB302` / `USB_GADGET` / `USB_DWC3_IMX` / `USB_DWC3_DUAL_ROLE`，仅保留 `USB_DWC3_HOST=y`）
     - 无 Wi-Fi / 蓝牙 / 音视频 / 显示 / SATA / NVMe / 蜂窝 / PCIe 串口（软件包层与内核层全部剔除）
     - 精简冗余 LED 驱动与触发器（关闭 `INPUT_LEDS` / `LEDS_PWM` / `LEDS_SYSCON` / `LEDS_TRIGGER_CPU` / `LEDS_TRIGGER_PANIC` / `PHYLIB_LEDS`）
-  - **保留硬件看门狗（`DW_WATCHDOG`）并开启 `CONFIG_PCIEASPM_PERFORMANCE=y`**。
+  - **保留原生硬件看门狗（`DW_WATCHDOG`）并开启 `CONFIG_PCIEASPM_PERFORMANCE=y`**。
 
 ---
 
@@ -62,12 +63,12 @@
 - **内核编译期转发架构**：`CONFIG_PREEMPT_NONE=y`、`CONFIG_BPF_JIT=y` + `CONFIG_BPF_JIT_ALWAYS_ON=y`、`CONFIG_NET_RX_BUSY_POLL=y`、`CONFIG_RPS=y`、`CONFIG_XPS=y`、`CONFIG_BQL=y`。
 - **Linux 7.x 小包转发与协议栈调优**：
   - `netdev_budget = 600`、`netdev_budget_usecs = 8000`、`dev_weight = 64`、`gro_normal_batch = 16`、`netdev_max_backlog = 16384`。
-  - **按内存精确配比 Conntrack 4:1 哈希桶**：x86_64 为 `131072 / 32768`，R66S（兼顾 1GB/2GB 版本）为 `65536 / 16384`；按需关闭 `br_netfilter`（零无效路径报错）。
+  - **按内存精确配比 Conntrack 4:1 哈希桶**：通过 OpenWrt 原生 `/etc/modules.d/nf-conntrack` 传参（x86_64 为 `131072 / 32768`，R66S 为 `65536 / 16384`），零自定义 init 服务。
 - **7×24 长期不重启稳态红线**：
   - **邻居表防溢出**：IPv4/IPv6 `gc_thresh1/2/3 = 512 / 2048 / 4096`，根治 IPv6 隐私扩展长期运行导致的 `ndisc_cache overflow` 断网。
-  - **内存与 DMA 保护**：`vm.min_free_kbytes = 16384`（保障 2.5G 网卡高速 DMA 分配永不因内存碎片失败）、`vm.dirty_ratio = 15` / `vm.dirty_background_ratio = 5`、`vm.oom_kill_allocating_task = 1`。
-  - **网卡稳态调优**：Ring Buffer 安全封顶 `<= 1024`（杜绝强拉最大值导致 DMA 耗尽或 TX hang）、关闭 2.5G EEE 节能、不强行覆盖驱动默认 `tso`。
-  - **故障自恢复与护卡**：`kernel.panic = 10`、`kernel.panic_on_oops = 1`、硬件 Watchdog 保持启用、固定 `128 KB` 内存环形日志不落盘（保护 TF 卡寿命、永不撑爆内存）。
+  - **内存与 DMA 保护**：`vm.min_free_kbytes = 16384`、`vm.dirty_ratio = 15` / `vm.dirty_background_ratio = 5`、`vm.oom_kill_allocating_task = 1`。
+  - **网卡稳态调优**：Ring Buffer 安全封顶 `<= 1024`（杜绝 DMA 耗尽或 TX hang）、关闭 2.5G EEE 节能、不强行覆盖驱动默认 `tso`。
+  - **故障自恢复与护卡**：`kernel.panic = 10`、`kernel.panic_on_oops = 1`、保留原生 `procd` 硬件看门狗、固定 `128 KB` 内存环形日志不落盘（保护 R66S TF 卡寿命）。
 - **双平台多核调度**：
   - **R66S**：双 2.5G 精确 SMP 硬中断绑核（`eth0` → CPU1、`eth1` → CPU2）+ 跨核 RPS/XPS，不启用 `irqbalance` 防漂移抖动，`schedutil` `up_rate_limit_us = 500`。
   - **x86_64**：启用 `irqbalance` + `packet_steering=1`。
