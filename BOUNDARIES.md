@@ -94,3 +94,10 @@
   3. `make defconfig` 必须 0 `warning:` / `override` / `not found`。
   4. `make target/linux/prepare V=s` 必须 0 fuzz、0 rejection。
   5. 全部 GitHub Actions 使用最新 Node 24 原生大版本，0 运行时弃用警告。
+
+---
+
+## 8. 精选原生应用服务包
+
+- **精选主流 DDNS（原生双栈）**：仅编译 `luci-app-ddns`、`luci-i18n-ddns-zh-cn`、`ddns-scripts` 及主流服务商子包（`ddns-scripts-cloudflare`、`ddns-scripts-dnspod`、`ddns-scripts-dnspod-v3`、`ddns-scripts-aliyun`），**显式剔除**包含几十家冷门商家的 `ddns-scripts-services`。
+- **纯 `nftables` 版 UPnP**：使用 `miniupnpd-nftables` + `luci-app-upnp` + `luci-i18n-upnp-zh-cn`，**显式禁止**拉起 `miniupnpd-iptables`。
