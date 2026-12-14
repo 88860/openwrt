@@ -168,7 +168,8 @@ update_kconfig "./target/linux/generic/config-7.3" \
   "CONFIG_NET_RX_BUSY_POLL=y" \
   "CONFIG_RPS=y" \
   "CONFIG_XPS=y" \
-  "CONFIG_BQL=y"
+  "CONFIG_BQL=y" \
+  "!CONFIG_MTD_SPLIT_EROFS_ROOT"
 echo "[kernel-7.3] Applied Linux 7.3.8 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
 
 # ---------------------------------------------------------------------------

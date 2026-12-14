@@ -156,7 +156,7 @@ jobs:
           fi
           make defconfig 2>&1 | tee ../defconfig.log
           echo "=== defconfig Warning Audit ==="
-          if grep -iE "warning:|override|not found" ../defconfig.log; then
+          if grep -iE "warning:|error:|recursive dependency|override|not found" ../defconfig.log; then
             echo "Detected warnings in make defconfig — must fix root cause."
             exit 1
           fi
