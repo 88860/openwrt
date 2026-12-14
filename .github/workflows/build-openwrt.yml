@@ -33,8 +33,10 @@ permissions:
 
 jobs:
   lint:
-    name: Static Lint (0-Warning Gate)
+    name: Static Lint & Matrix (0-Warning Gate)
     runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,25 +45,42 @@ jobs:
         run: |
           shellcheck -S warning scripts/*.sh
 
+      - name: Compute build matrix
+        id: set-matrix
+        env:
+          TARGET_INPUT: ${{ inputs.target || 'all' }}
+        run: |
+          python3 - << 'PYEOF' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          all_targets = [
+              {
+                  "profile": "x86_64",
+                  "kernel_arch": "x86",
+                  "target_dir": "x86/64",
+                  "image_glob": "*combined*.img.gz",
+                  "display_name": "x86/64 (EFI + Legacy BIOS)",
+              },
+              {
+                  "profile": "r66s",
+                  "kernel_arch": "rockchip",
+                  "target_dir": "rockchip/armv8",
+                  "image_glob": "*lunzn_fastrhino-r66s*.img.gz",
+                  "display_name": "电犀牛 R66S (Rockchip RK3568 ARMv8)",
+              },
+          ]
+          sel = os.environ.get("TARGET_INPUT", "all")
+          chosen = all_targets if sel == "all" else [t for t in all_targets if t["profile"] == sel]
+          print("matrix=" + json.dumps({"include": chosen}, ensure_ascii=False))
+          PYEOF
+
   build:
     name: Build (${{ matrix.profile }})
     needs: lint
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - profile: x86_64
-            kernel_arch: x86
-            target_dir: x86/64
-            image_glob: "*combined*.img.gz"
-            display_name: "x86/64 (EFI + Legacy BIOS)"
-          - profile: r66s
-            kernel_arch: rockchip
-            target_dir: rockchip/armv8
-            image_glob: "*lunzn_fastrhino-r66s*.img.gz"
-            display_name: "电犀牛 R66S (Rockchip RK3568 ARMv8)"
-    if: inputs.target == 'all' || inputs.target == matrix.profile || inputs.target == ''
+      matrix: ${{ fromJSON(needs.lint.outputs.matrix) }}
 
     steps:
       - name: Checkout repository
