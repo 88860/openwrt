@@ -165,15 +165,19 @@ jobs:
       - name: Download package & kernel sources
         working-directory: openwrt
         run: |
-          make download -j"$(nproc)"
+          DL_JOBS="$(($(nproc) * 4))"
+          echo "Downloading sources with ${DL_JOBS} parallel jobs ($(nproc) vCPUs)..."
+          make download -j"${DL_JOBS}"
           find dl -size -1024c -exec ls -l {} \; -delete
 
       - name: Prepare & verify Linux 7.3.8 kernel patches (0-fuzz audit)
         working-directory: openwrt
         run: |
-          make tools/install -j"$(nproc)" || make tools/install -j1 V=s
-          make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
-          make target/linux/prepare V=s 2>&1 | tee ../kernel-prepare.log
+          BUILD_JOBS="$(($(nproc) * 2))"
+          echo "Building tools & toolchain with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
+          make tools/install -j"${BUILD_JOBS}" || make tools/install -j1 V=s
+          make toolchain/install -j"${BUILD_JOBS}" || make toolchain/install -j1 V=s
+          make target/linux/prepare -j"${BUILD_JOBS}" V=s 2>&1 | tee ../kernel-prepare.log
           echo "=== Kernel Patch Audit ==="
           if grep -iE "Hunk #[0-9]+ succeeded .* fuzz|FAILED|rejected" ../kernel-prepare.log; then
             echo "Detected kernel patch fuzz or rejection — must fix root cause."
@@ -184,8 +188,9 @@ jobs:
       - name: Compile OpenWrt firmware
         working-directory: openwrt
         run: |
-          echo "Building ${{ matrix.profile }} with $(nproc) threads..."
-          make -j"$(nproc)" || make -j1 V=s
+          BUILD_JOBS="$(($(nproc) * 2))"
+          echo "Building ${{ matrix.profile }} with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
+          make -j"${BUILD_JOBS}" || make -j1 V=s
 
       - name: Collect firmware images
         run: |
