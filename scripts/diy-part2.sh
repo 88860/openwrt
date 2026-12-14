@@ -83,8 +83,6 @@ net.ipv4.conf.all.rp_filter = 0
 net.ipv4.conf.default.rp_filter = 0
 net.ipv6.conf.all.forwarding = 1
 net.ipv6.conf.default.forwarding = 1
-net.ipv6.conf.all.accept_ra = 2
-net.ipv6.conf.default.accept_ra = 2
 
 # IPv4/IPv6 邻居表防溢出（解决长期开机 IPv6 隐私扩展 ndisc_cache overflow 断网）
 net.ipv4.neigh.default.gc_thresh1 = 512
@@ -151,12 +149,16 @@ command -v ethtool >/dev/null 2>&1 || exit 0
 # 读取网卡允许的最大 Ring Buffer，并安全封顶在 1024（兼顾 2.5G 小包突发与长期 DMA 内存稳定性）
 MAX_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^RX:/{print $2; exit}')"
 MAX_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^TX:/{print $2; exit}')"
+CUR_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Current hardware settings:/{f=1;next} f && /^RX:/{print $2; exit}')"
+CUR_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Current hardware settings:/{f=1;next} f && /^TX:/{print $2; exit}')"
 if [ -n "${MAX_RX}" ] && [ "${MAX_RX}" -gt 0 ] 2>/dev/null && [ -n "${MAX_TX}" ] && [ "${MAX_TX}" -gt 0 ] 2>/dev/null; then
   TARGET_RX="${MAX_RX}"
   TARGET_TX="${MAX_TX}"
   [ "${TARGET_RX}" -gt 1024 ] && TARGET_RX=1024
   [ "${TARGET_TX}" -gt 1024 ] && TARGET_TX=1024
-  ethtool -G "${INTERFACE}" rx "${TARGET_RX}" tx "${TARGET_TX}" 2>/dev/null || true
+  if [ "${CUR_RX}" != "${TARGET_RX}" ] || [ "${CUR_TX}" != "${TARGET_TX}" ]; then
+    ethtool -G "${INTERFACE}" rx "${TARGET_RX}" tx "${TARGET_TX}" 2>/dev/null || true
+  fi
 fi
 
 # 关闭 EEE (Energy Efficient Ethernet)，消除 2.5G RTL8125B / i225 / i226 低载小包唤醒抖动与偶发断流
