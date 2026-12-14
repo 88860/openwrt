@@ -76,6 +76,7 @@ net.core.netdev_budget_usecs = 8000
 net.core.dev_weight = 64
 net.core.gro_normal_batch = 16
 net.core.netdev_max_backlog = 16384
+net.core.rps_sock_flow_entries = 32768
 
 # 拨号主路由 / 旁路由 / 代理客户端（TPROXY/TUN）全链路双栈转发与防丢包
 net.ipv4.ip_forward = 1
@@ -270,6 +271,7 @@ done
 
 for rxq in /sys/class/net/"${INTERFACE}"/queues/rx-*; do
   [ -w "${rxq}/rps_cpus" ] && echo "${RPS_MASK}" > "${rxq}/rps_cpus" 2>/dev/null || true
+  [ -w "${rxq}/rps_flow_cnt" ] && echo 4096 > "${rxq}/rps_flow_cnt" 2>/dev/null || true
 done
 
 for txq in /sys/class/net/"${INTERFACE}"/queues/tx-*; do

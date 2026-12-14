@@ -262,7 +262,17 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_USB_OHCI_HCD" \
     "!CONFIG_SPI_ROCKCHIP" \
     "!CONFIG_SPI_ROCKCHIP_SFC" \
-    "!CONFIG_MTD_SPI_NOR"
+    "!CONFIG_MTD_SPI_NOR" \
+    "!CONFIG_BLK_DEV_NVME" \
+    "!CONFIG_NVME_CORE" \
+    "!CONFIG_CHARGER_GPIO" \
+    "!CONFIG_RTC_DRV_HYM8563" \
+    "!CONFIG_TYPEC" \
+    "!CONFIG_TYPEC_TCPM" \
+    "!CONFIG_MDIO_BUS_MUX" \
+    "!CONFIG_MDIO_BUS_MUX_GPIO" \
+    "!CONFIG_MDIO_BUS_MUX_MMIOREG" \
+    "!CONFIG_ROCKCHIP_IOMMU"
   echo "[kernel-7.3] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 
