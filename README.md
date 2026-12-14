@@ -1,25 +1,25 @@
-# OpenWrt (`main` + Linux 7.3.8 · x86_64 & 电犀牛 R66S)
+# OpenWrt (`main` + 最新 Linux 7.3.8 · x86_64 & 电犀牛 R66S)
 
-基于官方原生 `openwrt/openwrt` (`main`) 源码树，仅叠加 **Linux 7.3.8** 内核树（不替换官方用户态、工具链、feeds 与 `firewall4`），通过 GitHub Actions 自动构建双架构固件。
+个人独立维护的 Rolling-Latest OpenWrt 固件仓库：用户态、工具链、feeds 与软件包始终跟随官方 `openwrt/openwrt` `main` 最新主线，内核自主移植并持续跟进最新 Linux Stable 版本（当前 **Linux 7.3.8**）。
 
-## 支持目标
+## 支持目标与特调
 
-| 目标 | 架构 / 配置文件 | 固件特性 |
+| 目标 | 架构 / 配置 | 编译器与硬件特调 |
 | :--- | :--- | :--- |
-| **x86/64** | `configs/x86_64.config` | 同时输出 EFI 与 Legacy BIOS（SquashFS + Ext4，64 MB 内核 / 512 MB 根分区），内置 Intel/Realtek/VirtIO/VMXNET3 网卡驱动与 NVMe/USB 工具 |
-| **电犀牛 R66S** | `configs/r66s.config` | `rockchip/armv8` (`lunzn_fastrhino-r66s`，RK3568)，内置双 2.5G `kmod-r8169` 驱动、`schedutil` 调频优化与存储扩容工具 |
+| **x86/64** | `configs/x86_64.config` | `-O2 -pipe -march=x86-64-v2`，EFI + Legacy BIOS（SquashFS + Ext4），`irqbalance` + `Packet Steering`，主流 Intel/Realtek/VirtIO/VMXNET3 网卡与 NVMe/USB 工具 |
+| **电犀牛 R66S** | `configs/r66s.config` | `rockchip/armv8` (`lunzn_fastrhino-r66s`)，`-Os -pipe -mcpu=cortex-a55+crypto+crc`，**仅保留 RK3568 + 双 2.5G RTL8125B + 双 USB 3.0 + TF 卡驱动**（彻底剔除无线/蓝牙/音视频/显示/SATA/NVMe/蜂窝），双 2.5G 硬中断精确绑核（CPU1/CPU2）+ 跨核 RPS/RFS/XPS + `schedutil` 低延迟升频 |
 
 ## 核心特性
 
-- **Linux 7.3.8 内核**：仅从 OpenWrt 社区迁移分支 (`openwrt-migration/openwrt73`) 叠加 `7.3.8` 内核树与内核构建定义，完整保留官方 `main` 主线。
-- **内核原生 BBRv3**：集成 Linux 7.3 BBRv3 补丁，默认开启 `bbr` 拥塞控制与 `fq` 队列调度。
-- **最新 `firewall4` (`nftables`) + 原生 FullCone NAT**：严格保持纯 `nftables` 架构（不引入 `iptables` / SFE），集成 SONiC FullCone 内核、用户态与 LuCI 开关，默认开启 Software Flow Offloading 与 WAN 口 FullCone NAT。
-- **高吞吐调优**：默认开启 `irqbalance`、`Packet Steering (RPS)`、网桥免过防火墙（`bridge-nf-call-* = 0`）、高连接跟踪上限（`131072`）、`TCP Fast Open` 与 2.5G/10G 缓冲区调优。
-- **精简界面**：彻底移除 LuCI `系统 -> LED 配置` 菜单与对应前端视图。
-- **真 0 警告门禁**：工作流内置 `shellcheck`、`feeds`、`make defconfig` 与内核补丁 0-fuzz 审计；严禁任何掩盖/过滤警告的行为，所有项目边界规则记录于 [`BOUNDARIES.md`](BOUNDARIES.md)。
+- **全栈最新**：官方 `openwrt/openwrt` `main` 主线 + 自主移植最新 **Linux 7.3.8** 内核 + 最新 CI 运行时。
+- **原生内核 BBRv3**：同步官方 `google/bbr` `v3` 最新算法适配最新内核直接编入，默认启用 `bbr` + `fq`。
+- **最新 `firewall4` (`nftables`) + 原生 FullCone NAT**：严格纯 `nftables`（不引入 `iptables`/SFE），默认开启 `Software Flow Offloading` 与 WAN 口 FullCone NAT（含 LuCI 中文开关）。
+- **大小包转发深度优化**：`PREEMPT_NONE`、NAPI 小包预算调优（`netdev_budget=600` / `netdev_budget_usecs=8000` / `netdev_max_backlog=16384`）、RFS 流表加速（`rps_sock_flow_entries=32768`）、网卡 `ethtool` Ring Buffer 自动拉满、网桥免过防火墙、2.5G/10G 缓冲区与 `tcp_slow_start_after_idle=0`。
+- **界面精简**：彻底移除 LuCI `系统 -> LED 配置` 菜单与前端视图。
+- **真 0 警告门禁**：内置 `shellcheck`、`feeds` 依赖复检、`make defconfig` 与内核补丁 0-fuzz 门禁，严禁掩盖任何警告。详细规则见 [`BOUNDARIES.md`](BOUNDARIES.md)。
 
 ## 触发构建
 
 1. 进入仓库 **Actions** → **Build OpenWrt main (Linux 7.3.8 · x86_64 & R66S)**。
-2. 点击 **Run workflow**，选择目标架构（`all`、`x86_64` 或 `r66s`），按需调整默认 LAN IP 与主机名。
-3. 构建完成后可在 **Releases** 或当次运行的 **Artifacts** 中下载 `.img.gz` 固件与 `SHA256SUMS.txt`。
+2. 点击 **Run workflow**，选择 `all`、`x86_64` 或 `r66s`，按需修改默认 LAN IP 与主机名。
+3. 构建完成后在 **Releases** 或 **Artifacts** 中下载 `.img.gz` 与 `SHA256SUMS.txt`。

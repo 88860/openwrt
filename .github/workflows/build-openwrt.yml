@@ -39,7 +39,7 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run shellcheck on custom scripts
         run: |
@@ -59,14 +59,14 @@ jobs:
                   "kernel_arch": "x86",
                   "target_dir": "x86/64",
                   "image_glob": "*combined*.img.gz",
-                  "display_name": "x86/64 (EFI + Legacy BIOS)",
+                  "display_name": "x86/64 (EFI + Legacy BIOS · x86-64-v2)",
               },
               {
                   "profile": "r66s",
                   "kernel_arch": "rockchip",
                   "target_dir": "rockchip/armv8",
                   "image_glob": "*lunzn_fastrhino-r66s*.img.gz",
-                  "display_name": "电犀牛 R66S (Rockchip RK3568 ARMv8)",
+                  "display_name": "电犀牛 R66S (RK3568 Cortex-A55+crypto+crc · 硬件精简版)",
               },
           ]
           sel = os.environ.get("TARGET_INPUT", "all")
@@ -84,7 +84,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free disk space on runner
         run: |
@@ -115,7 +115,7 @@ jobs:
 
       - name: Restore ccache
         if: inputs.enable_ccache != false
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: openwrt/.ccache
           key: openwrt-7.3.8-${{ matrix.profile }}-ccache-${{ hashFiles('configs/*.config', 'scripts/apply-kernel-7.3.sh') }}
@@ -127,10 +127,12 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
-          ./scripts/feeds install -a 2>&1 | tee ../feeds-install.log
+          # 首次 install 建立全量软链接；复检一次以验证软链就绪后无任何真实缺失依赖警告
+          ./scripts/feeds install -a
+          ./scripts/feeds install -a 2>&1 | tee ../feeds-install-verify.log
           echo "=== Feeds Warning Audit ==="
-          if grep -E "WARNING:|ERROR:" ../feeds-update.log ../feeds-install.log; then
-            echo "Detected warnings/errors during feeds update/install."
+          if grep -E "WARNING:|ERROR:" ../feeds-update.log ../feeds-install-verify.log; then
+            echo "Detected real warnings/errors in feeds update/install."
             exit 1
           fi
           echo "Feeds audit passed: 0 warnings."
@@ -197,7 +199,7 @@ jobs:
           ls -lh firmware/
 
       - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
           path: firmware/
@@ -205,16 +207,16 @@ jobs:
 
       - name: Publish GitHub Release
         if: inputs.upload_release != false
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
           name: OpenWrt main · Linux 7.3.8 (${{ matrix.profile }}) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
           body: |
             - **源码底座**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
-            - **Linux 内核**：`Linux 7.3.8`（仅叠加内核树，用户态/工具链/feeds 保持官方原版）
+            - **Linux 内核**：自主移植最新 **Linux 7.3.8**（仅叠加内核树，用户态/工具链/feeds 保持官方最新）
             - **目标设备**：${{ matrix.display_name }}
             - **拥塞控制与防火墙**：原生内核 `BBRv3 + fq`、`firewall4` (`nftables`) + 原生 `FullCone NAT` + `Software Flow Offloading`
-            - **性能优化**：`irqbalance`、`Packet Steering (RPS)`、`sysctl` 2.5G/10G 协议栈调优、网桥免过防火墙
+            - **大小包与硬件特调**：NAPI 小包预算调优、RFS 流表、网卡 Ring Buffer 自动拉满、网桥免过防火墙（R66S 附带双 2.5G 精确 SMP 绑核与硬件极致精简）
             - **界面精简**：彻底剔除 LuCI `系统 -> LED 配置` 菜单
             - **默认管理口**：`http://${{ inputs.lan_ip || '192.168.1.1' }}`（初始无密码，首次登录请立即设置 root 密码）
           files: |

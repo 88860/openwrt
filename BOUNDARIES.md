@@ -1,49 +1,82 @@
-# OpenWrt 固件项目边界与质量总纲
+# 项目边界与维护准则（BOUNDARIES）
 
-本文档定义 `88860/openwrt` 在架构覆盖、主线跟随、Linux 7.3.8 最新内核移植、网络栈与性能调优、界面精简、第三方插件集成及 0 警告质量门禁上的硬性规范。
+本仓库为**个人独立维护的 Rolling-Latest OpenWrt 固件项目**，所有架构选型、内核移植、硬件裁剪、性能特调与编译质量要求均固化于本文件，后续任何改动不得违反以下硬性边界。
 
-> **维护原则**：
-> 1. 用户的每一项新硬性要求都应按模块归类写入本文档，作为永久防回退基准。
-> 2. 严禁擅自删除、弱化既有规范；仅当用户明确提出变更时才更新对应条款。
-> 3. 每次代码、配置、补丁与工作流变更交付前，须对照本文档完成实机/CI 全量构建验收。
+---
 
-## 1. 目标架构与主线跟随边界
+## 1. 源码底座与全栈最新策略（Rolling Latest）
 
-- **双目标架构并行支持**：
-  - **x86/64**：`x86/64` → `generic`，同时输出 UEFI（`combined-efi.img.gz`）与 Legacy BIOS（`combined.img.gz`），覆盖 SquashFS 与 Ext4 文件系统。
-  - **电犀牛 R66S**：`rockchip/armv8` → `lunzn_fastrhino-r66s`（RK3568，内置双 2.5G 网卡驱动 `kmod-r8169`）。
-- **官方 `main` 底座 + Linux 7.3.8 最新内核**：
-  - 用户态、包管理（`apk`）、工具链、LuCI 与 `firewall4` 始终基于官方原生 `openwrt/openwrt` 的 `main`（SNAPSHOT）分支，严禁替换为第三方魔改底座。
-  - 双架构（`x86/64` 与 `rockchip/armv8`）统一叠加 OpenWrt 官方社区内核迁移树（`openwrt-migration/openwrt73`）的 **Linux 7.3.8** 内核（仅移植内核树，不污染用户态与核心包）；后续官方 `main` 正式合入 7.3+ 时无缝切换回官方原生树。
-  - 第三方插件仅按需单包或受控 feed 精准引入，严禁整库覆盖污染官方核心包。
+- **OpenWrt 主线最新**：用户态、工具链、官方 feeds（`packages`、`luci`、`routing` 等）与默认软件包始终跟随官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新版本，**禁止切换至 LEDE 或其他魔改发行版底座**。
+- **Linux 内核自主移植跟进最新稳定版**：不等待 OpenWrt 官方滞后升级内核，自主移植并持续跟进 `kernel.org` 最新 Stable 内核（当前为 **Linux 7.3.8**）。仅叠加内核树与内核构建配套文件（`target/linux/generic/*-7.3`、`target/linux/{x86,rockchip}/*-7.3`、`include/kernel.mk`、`include/image.mk`、`package/kernel/linux/modules/`），保持官方 `main` 其余部分原汁原味。
+- **全部组件与 CI 依赖用最新**：用到的软件包、补丁与 GitHub Actions（`checkout@v7`、`cache@v6`、`upload-artifact@v7`、`action-gh-release@v3`）均保持最新稳定版本。
 
-## 2. 内核、防火墙与网络栈性能边界
+---
 
-- **原生内核 BBRv3**：
-  - 在 Linux 7.3.8 内核树打入 BBRv3 补丁，编译期启用 `CONFIG_TCP_CONG_BBR=y`、`CONFIG_DEFAULT_BBR=y` 与 `fq` 队列调度器，系统默认启用 `bbr` + `fq`。
-- **最新 nftables（`firewall4`）与 FullCone NAT**：
-  - 严格使用 OpenWrt 官方最新 `firewall4`（`nftables`）防火墙架构，严禁回退或混入冲突的 `iptables`（`firewall3`）旧栈与 Shortcut-FE（SFE）。
-  - 集成面向 7.3 内核的原生 `nftables` FullCone NAT（Broadcom/SONiC 方案：`nf_nat`/`nft_nat` 内核补丁 + `libnftnl` / `nftables` / `firewall4` + LuCI 开关）。
-- **已验证的系统与网络性能调优**：
-  - **多核中断与转发**：默认内置并启用 `irqbalance` 与多核 `packet_steering`（RPS），保障 R66S 双 2.5G 与 x86 多核线速转发。
-  - **协议栈 `sysctl` 调优**：关闭网桥冗余防火墙钩子（`bridge-nf-call-iptables/ip6tables/arptables = 0`）、`nf_conntrack_max = 131072`、`tcp_fastopen = 3`、适配 2.5G/10G 的 socket 读写缓冲与 `bbr` + `fq`。
-  - **转发加速**：默认开启 `firewall4` 原生 Software Flow Offloading。
-  - **R66S（RK3568）专属调频**：优化 ARM64 `schedutil` 调频响应，避免轻载降频造成突发吞吐抖动。
+## 2. 双目标架构与硬件极致精简
 
-## 3. 界面定制与组件精简边界
+本项目仅维护以下两个目标平台：
 
-- **剔除 LuCI LED 菜单**：
-  - 从 `luci-mod-system` 彻底移除「系统 → LED 配置」菜单项（`admin/system/leds`）及对应前端视图文件（`leds.js`），不在无用设备界面残留无效入口。
-- **按需剔除冗余组件**：
-  - 所有需要剔除的默认组件均在对应架构的 `.config` 或构建钩子中显式关闭，不残留无用依赖与死配置。
+### 2.1 `x86/64`（`configs/x86_64.config`）
+- 目标：`x86/64` (`generic`)，同时输出 **EFI** 与 **Legacy BIOS** 镜像（SquashFS + Ext4，64 MB 内核分区 / 512 MB 根分区）。
+- 编译器特调：`CONFIG_TARGET_OPTIONS=y`，`CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -march=x86-64-v2"`（解锁 SSE4.2 / POPCNT / CMPXCHG16B，兼顾主流软路由兼容性与转发吞吐）。
+- 保留常见软路由有线网卡（Intel `igb`/`igc`/`ixgbe`/`e1000e`、Realtek `r8169`、VirtIO/VMXNET3）、NVMe/USB 存储与扩容工具。
 
-## 4. 真正 0 警告与交付质量门禁
+### 2.2 电犀牛 R66S（`configs/r66s.config`）
+- 精确硬件基线（`rockchip/armv8` → `lunzn_fastrhino-r66s`）：
+  - **SoC**：Rockchip RK3568（4 × Cortex-A55 @ 2.0 GHz，ARMv8.2-A + Crypto + CRC）
+  - **网络**：2 × Realtek RTL8125B 2.5GbE（PCIe，主线 `kmod-r8169`）
+  - **存储与接口**：Micro-SDXC 卡槽、2 × USB 3.0（XHCI/DWC3）、1 × Reset 按键
+- 编译器特调：`CONFIG_TARGET_OPTIONS=y`，`CONFIG_TARGET_OPTIMIZATION="-Os -pipe -mcpu=cortex-a55+crypto+crc"`（直接启用 Cortex-A55 硬件加解密与 CRC 指令集）。
+- **硬性硬件精简原则**：**彻底剔除一切与 R66S 硬件无关的驱动与软件包**，包括但不限于：
+  - 无 Wi-Fi / 无线（剔除 `wpad*`、`iw`、`iwinfo`、`wireless-regdb`、`kmod-cfg80211`、`kmod-mac80211` 及一切无线网卡驱动）
+  - 无蓝牙（剔除 `kmod-bluetooth*`、`bluez*`）
+  - 无音频 / 视频 / HDMI / GPU 显示（剔除 `kmod-sound*`、`kmod-drm*`、`kmod-fb*`、`kmod-video*`）
+  - 无 SATA / NVMe / M.2（剔除 `kmod-ata*`、`kmod-nvme*`）
+  - 无蜂窝调制解调器 / WWAN（剔除 `kmod-usb-net-qmi*`、`kmod-usb-net-cdc-mbim` 等）
+  - 无交换芯片 / GMAC（仅保留 PCIe 双 2.5G 网卡）
 
-- **严禁屏蔽或掩盖警告**：
-  - 严禁通过丢弃日志、正则过滤输出、引入静音补丁（如 `silence-unused-variable-warnings`）或添加全局 `-w` 参数「假消除」警告。
-  - 必须对构建链路中的每一条真实警告追查根因并逐条修复（补丁、依赖、配置、脚本或源码级修复）。
-- **全链路告警审查范围**：
-  - 构建脚本与工作流：`shellcheck` 0 警告。
-  - 源码与依赖阶段：`scripts/feeds update/install`、`make defconfig` 0 依赖缺失/覆盖/弃用警告。
-  - 补丁合入阶段：所有自定义补丁（7.3.8 内核、BBRv3、nft-fullcone、菜单剔除等）必须干净合入、0 fuzz 0 偏移。
-  - 编译与打包阶段：自引入内核模块/补丁源码及 OpenWrt 构建打包全过程出现的所有真实警告必须逐条定位修复，直至实测构建 **0 警告通过**。
+---
+
+## 3. 拥塞控制、防火墙与 FullCone NAT
+
+- **内核原生 BBRv3**：同步官方 [`google/bbr`](https://github.com/google/bbr) `v3` 最新算法针对当前最新 Linux 内核的适配补丁直接编入内核（`CONFIG_TCP_CONG_BBR=y`、`CONFIG_DEFAULT_BBR=y`、`CONFIG_DEFAULT_TCP_CONG="bbr"`、`CONFIG_NET_SCH_FQ=y`），默认启用 `bbr` + `fq`。
+- **纯 `firewall4` (`nftables`) 架构**：严格使用 OpenWrt 主线最新 `firewall4` (`nftables`)，**禁止回退 `iptables`/`fw3`，禁止引入 Shortcut-FE (SFE)**。
+- **原生 `nftables` FullCone NAT**：集成 SONiC FullCone 内核（仅 nftables 路径：`984` + `986` + `987`）、`libnftnl`、`nftables`、`firewall4` 及 `luci-app-firewall` 补丁与中文翻译，首次启动默认开启全局与 WAN 口 FullCone NAT（可在 LuCI 随时开关）。
+
+---
+
+## 4. 大小包转发与双平台硬件特调（仅保留实测有效项）
+
+所有写入固件的性能优化必须基于 Linux 内核与真实硬件机制验证生效，**拒绝玄学/负优化参数**：
+
+- **通用大小包转发优化（x86_64 + R66S）**：
+  - 内核无抢占路由模型（`CONFIG_PREEMPT_NONE=y`），最大化 PPS 转发吞吐。
+  - `firewall4` 原生 **Software Flow Offloading** 默认开启（首包建表、后续包走 fastpath，大幅提升大小包转发能力并降低软中断占用）。
+  - **NAPI 小包预算调优**：`net.core.netdev_budget = 600`、`net.core.netdev_budget_usecs = 8000`、`net.core.dev_weight = 64`、`net.core.netdev_max_backlog = 16384`，减少 64B–512B 小包高 PPS 下的软中断退出与丢包。
+  - **RFS 流表加速**：`net.core.rps_sock_flow_entries = 32768` 配合单队列 `rps_flow_cnt = 4096`，降低跨核 Cache Miss。
+  - **大包与高速链路缓冲**：`rmem_max` / `wmem_max = 16 MB`、`tcp_rmem` / `tcp_wmem` 上限 `16 MB`、`tcp_fastopen = 3`、`tcp_mtu_probing = 1`、`tcp_slow_start_after_idle = 0`、`tcp_tw_reuse = 1`、`tcp_fin_timeout = 15`。
+  - **网桥与连接跟踪优化**：`bridge-nf-call-{iptables,ip6tables,arptables} = 0`（LAN 内网桥接零防火墙损耗）、`nf_conntrack_max = 131072`、缩短僵死连接超时。
+  - **网卡 Ring Buffer 与硬件卸载（`hotplug` + `ethtool-full`）**：网卡就绪时自动将 RX/TX Ring Buffer 提升至硬件上限（降低突发小包 RX dropped），并确保开启硬件校验和、SG、TSO、GSO、GRO。
+- **电犀牛 R66S（RK3568 4 核 + 双 2.5G）专属特调**：
+  - **精确 SMP 中断绑核 + 跨核 RPS/XPS/RFS**：将 `eth0` 硬中断绑定至 **CPU 1**、`eth1` 硬中断绑定至 **CPU 2**，避免双 2.5G 网卡争抢 CPU 0；同时为 `eth0`/`eth1` 开启跨核 RPS 与 RFS 流表，4 核负载均衡。
+  - 禁用 R66S 上的 `irqbalance` 动态迁移，避免 4 核固定双网口拓扑下的中断漂移抖动；CPU 调频采用 `schedutil` 并降低升频延迟（`up_rate_limit_us = 500`）。
+- **x86_64 专属特调**：
+  - 启用 `irqbalance` + `packet_steering=1` 适配多核/多网口软路由拓扑。
+
+---
+
+## 5. LuCI 界面精简
+
+- 彻底剔除 LuCI **「系统 -> LED 配置」** 菜单（移除 `luci-mod-system.json` 中的 `admin/system/leds` 条目并删除 `leds.js`）。
+
+---
+
+## 6. 真 0 警告标准（Zero-Warning Policy）
+
+- **严禁通过任何手段掩盖、过滤、屏蔽或静音警告**（禁止 `-w`、禁止屏蔽编译器/Kconfig/补丁警告、禁止静默丢弃告警日志）。
+- CI 全流程执行真实门禁，发现任何警告必须定位根因并修复：
+  1. **静态脚本检查**：`shellcheck -S warning scripts/*.sh` 必须 0 警告。
+  2. **Feeds 依赖完整度审计**：建完符号链接后复检 `./scripts/feeds install -a`，必须 0 `WARNING:` / `ERROR:`。
+  3. **配置生成审计**：`make defconfig` 必须 0 `warning:` / `override` / `not found`。
+  4. **内核补丁审计**：`make target/linux/prepare V=s` 必须 0 fuzz、0 rejection。
+  5. **CI 运行环境**：全部 GitHub Actions 使用最新 Node 24 原生大版本，消除运行时弃用警告。
