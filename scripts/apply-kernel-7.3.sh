@@ -132,17 +132,19 @@ echo "[kernel-7.3] Installed kernel version metadata:"
 cat ./target/linux/generic/kernel-7.3
 
 # ---------------------------------------------------------------------------
-# 2. 集成官方 BBRv3（Linux 7.3 适配）并写入 Linux 7.3.8 现代内核转发 Kconfig 特调
+# 2. 集成官方 BBRv3（Linux 7.3.8 零模糊验证补丁）并写入现代内核转发 Kconfig 特调
 # ---------------------------------------------------------------------------
-echo "[kernel-7.3] Fetching Linux 7.3 BBRv3 patch..."
-curl -fsSL \
-  -o "./target/linux/generic/hack-7.3/990-tcp-bbrv3.patch" \
-  "https://raw.githubusercontent.com/byJoey/Actions-bbr-v3/main/patches/bbrv3-linux-7.3.patch"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BBR_PATCH="${REPO_ROOT}/patches/990-tcp-bbrv3-linux-7.3.8.patch"
 
-if [ ! -s "./target/linux/generic/hack-7.3/990-tcp-bbrv3.patch" ]; then
-  echo "Error: downloaded BBRv3 patch is empty." >&2
+if [ ! -s "${BBR_PATCH}" ]; then
+  echo "Error: local BBRv3 patch not found or empty: ${BBR_PATCH}" >&2
   exit 1
 fi
+
+echo "[kernel-7.3] Installing verified Linux 7.3.8 BBRv3 patch..."
+cp -f "${BBR_PATCH}" "./target/linux/generic/hack-7.3/990-tcp-bbrv3.patch"
 
 # 通用 Linux 7.3.8 内核级转发优化：
 # - PREEMPT_NONE（无抢占路由吞吐最优）
