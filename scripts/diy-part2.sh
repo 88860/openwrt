@@ -4,7 +4,7 @@ set -euo pipefail
 # 在 ./scripts/feeds install -a 之后、make defconfig 之前执行
 # 绝对原生原则：零新增自定义守护进程/init 服务，仅使用 OpenWrt 原生 uci-defaults / sysctl.d / hotplug.d / modules.d
 # 1. 自定义默认 LAN IP 与主机名
-# 2. 彻底剔除 LuCI「系统 -> LED 配置」菜单（admin/system/leds 与 leds.js）
+# 2. 彻底剔除 LuCI「系统 -> LED 配置」与「系统 -> 插件」菜单（leds / plugins）
 # 3. 写入 Linux 7.3.8 现代大小包转发 + 双栈防溢出 + 7×24 长期稳态 sysctl
 # 4. 写入物理网卡热插拔稳态调优（安全封顶 Ring Buffer <= 1024 + 关闭 2.5G EEE 节能）
 # 5. 通过 OpenWrt 原生 /etc/modules.d/ 传参设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
@@ -38,9 +38,10 @@ if [ "${HOSTNAME}" != "OpenWrt" ] && [ -f package/base-files/files/bin/config_ge
   sed -i "s/hostname='OpenWrt'/hostname='${HOSTNAME}'/g" package/base-files/files/bin/config_generate
 fi
 
-# 2. 彻底剔除 LuCI「系统 -> LED 配置」菜单与前端视图
+# 2. 彻底剔除 LuCI「系统 -> LED 配置」与「系统 -> 插件」菜单及前端视图
 MENU_JSON="feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json"
 LEDS_VIEW="feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/leds.js"
+PLUGINS_VIEW="feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/plugins.js"
 if [ -f "${MENU_JSON}" ]; then
   python3 - "${MENU_JSON}" << 'PYEOF'
 import json, sys
@@ -48,18 +49,24 @@ from pathlib import Path
 
 p = Path(sys.argv[1])
 data = json.loads(p.read_text(encoding="utf-8"))
-if "admin/system/leds" in data:
-    del data["admin/system/leds"]
+changed = False
+for key in ("admin/system/leds", "admin/system/plugins"):
+    if key in data:
+        del data[key]
+        changed = True
+        print(f"[diy-part2] Removed {key} from luci-mod-system.json")
+    else:
+        print(f"[diy-part2] {key} already absent")
+if changed:
     p.write_text(json.dumps(data, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8")
-    print("[diy-part2] Removed admin/system/leds from luci-mod-system.json")
-else:
-    print("[diy-part2] admin/system/leds already absent")
 PYEOF
 fi
-if [ -f "${LEDS_VIEW}" ]; then
-  rm -f "${LEDS_VIEW}"
-  echo "[diy-part2] Removed ${LEDS_VIEW}"
-fi
+for view_file in "${LEDS_VIEW}" "${PLUGINS_VIEW}"; do
+  if [ -f "${view_file}" ]; then
+    rm -f "${view_file}"
+    echo "[diy-part2] Removed ${view_file}"
+  fi
+done
 
 # 2b. 直接改造官方 ddns-scripts 主包：断开 ddns-scripts-services 强制依赖，内置 5 家主流服务商
 #     (aliyun.com / cloudflare.com-v4 / dnspod.com 国际版 / dnspod.cn / dnspod.cn-v3)，不再安装任何独立子包
@@ -393,6 +400,14 @@ fi
 # 全链路双栈网络配置：LAN 分配 /64 公网前缀，WAN6 自动申请地址与前缀，开启 Packet Steering
 uci set network.globals.packet_steering='1'
 uci set network.lan.ip6assign='64'
+# 关闭 br-lan STP，消除内核 failed to start userspace STP 日志并加快网桥启动
+idx=0
+while uci -q get "network.@device[\$idx]" >/dev/null 2>&1; do
+  if [ "\$(uci -q get "network.@device[\$idx].name")" = "br-lan" ]; then
+    uci set "network.@device[\$idx].stp=0"
+  fi
+  idx=\$((idx + 1))
+done
 if uci -q get network.wan6 >/dev/null 2>&1; then
   uci set network.wan6.reqaddress='try'
   uci set network.wan6.reqprefix='auto'

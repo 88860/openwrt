@@ -305,7 +305,6 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_MMC_CQHCI" \
     "!CONFIG_ARM_SMMU" \
     "!CONFIG_ARM_SMMU_V3" \
-    "!CONFIG_ARM_SCMI_PROTOCOL" \
     "!CONFIG_ARM_SCPI_PROTOCOL" \
     "!CONFIG_SENSORS_ARM_SCMI" \
     "!CONFIG_SENSORS_ARM_SCPI" \
@@ -327,6 +326,12 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_EEPROM_AT24" \
     "!CONFIG_SPI" \
     "!CONFIG_PWM"
+  R66S_DTS_PATCH="${REPO_ROOT}/patches/991-arm64-dts-rockchip-r66s-disable-unused-multimedia.patch"
+  if [ -s "${R66S_DTS_PATCH}" ]; then
+    mkdir -p ./target/linux/rockchip/patches-7.3
+    cp -f "${R66S_DTS_PATCH}" ./target/linux/rockchip/patches-7.3/
+    echo "[kernel-7.3] Installed R66S unused multimedia/GPU/IOMMU DT disable patch"
+  fi
   echo "[kernel-7.3] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 

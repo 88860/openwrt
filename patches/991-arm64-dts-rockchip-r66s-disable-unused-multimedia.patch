@@ -1,0 +1,55 @@
+From: 88860 <noreply@github.com>
+Subject: [PATCH] arm64: dts: rockchip: disable unused GPU/VOP/multimedia nodes on R66S
+
+R66S is a headless router whose kernel disables GPU, VOP, VPU, RGA, and
+Rockchip IOMMU drivers. Mark these unused nodes as disabled in the R66S
+device tree so rockchip-pm-domain can complete sync_state() and power-gate
+unused power domains cleanly without pending warnings.
+
+--- a/arch/arm64/boot/dts/rockchip/rk3568-fastrhino-r66s.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3568-fastrhino-r66s.dtsi
+@@ -121,7 +121,7 @@
+ 
+ &gpu {
+ 	mali-supply = <&vdd_gpu>;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &i2c0 {
+@@ -452,9 +452,27 @@
+ &vop {
+ 	assigned-clocks = <&cru DCLK_VOP0>, <&cru DCLK_VOP1>;
+ 	assigned-clock-parents = <&pmucru PLL_HPLL>, <&cru PLL_VPLL>;
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &vop_mmu {
+-	status = "okay";
++	status = "disabled";
++};
++
++&vpu {
++	status = "disabled";
++};
++
++&vdpu_mmu {
++	status = "disabled";
++};
++
++&rga {
++	status = "disabled";
++};
++
++&vepu {
++	status = "disabled";
++};
++
++&vepu_mmu {
++	status = "disabled";
++};
++
++&vicap {
++	status = "disabled";
+ };
