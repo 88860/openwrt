@@ -84,7 +84,7 @@
 ## 6. LuCI 界面、主题与语言
 
 - **默认主题**：保持官方原生 `luci-theme-bootstrap`，不引入第三方主题包。
-- **单简体中文**：仅编译简体中文语言包（`zh-cn`）并锁定默认语言 `luci.main.lang='zh_cn'`。
+- **中英双语、默认中文**：通过 OpenWrt 官方原生总开关 `CONFIG_LUCI_LANG_zh_Hans=y` 为全部已装 LuCI 应用打包简体中文翻译（保留内置英文 `en`），首次启动自动写入 `luci.main.lang='zh_cn'` 与 `luci.languages.en='English'`，默认显示简体中文并支持随时切换英文。
 - **菜单精简**：彻底剔除 LuCI **「系统 -> LED 配置」** 菜单（移除 `luci-mod-system.json` 中的 `admin/system/leds` 条目并删除 `leds.js`）。
 
 ---
@@ -105,5 +105,6 @@
 
 ## 8. 精选原生应用服务包
 
-- **精选主流 DDNS（原生双栈）**：仅编译 `luci-app-ddns`、`luci-i18n-ddns-zh-cn`、`ddns-scripts` 及主流服务商子包（`ddns-scripts-cloudflare`、`ddns-scripts-dnspod`、`ddns-scripts-dnspod-v3`、`ddns-scripts-aliyun`），**显式剔除**包含几十家冷门商家的 `ddns-scripts-services`。
-- **纯 `nftables` 版 UPnP**：使用 `miniupnpd-nftables` + `luci-app-upnp` + `luci-i18n-upnp-zh-cn`，**显式禁止**拉起 `miniupnpd-iptables`。
+- **精选主流 DDNS（原生双栈）**：补齐 `dnspod.com`（国际版 `https://api.dnspod.com`）并在首次启动自动清理 `ddns-scripts-services` 强制带入的 70+ 冷门商家 JSON，网页端下拉菜单仅保留 5 个主流服务商：`aliyun.com`、`cloudflare.com-v4`、`dnspod.com`、`dnspod.cn`、`dnspod.cn-v3`。
+- **纯 `nftables` 版 UPnP**：使用 `miniupnpd-nftables` + `luci-app-upnp`，**显式禁止**拉起 `miniupnpd-iptables`。
+- **PassWall 最新版（纯 `nftables`）**：前置接入官方 `Openwrt-Passwall/openwrt-passwall` 与 `openwrt-passwall-packages` (`main`)，强制关闭 `Iptables_Transparent_Proxy` 仅启用 `Nftables_Transparent_Proxy`，内置 `Xray` / `Sing-Box` / `Hysteria2` / `Geoview` / `V2ray_Geodata` 及 `unzip` / `ca-certificates`，支持在 LuCI 网页端（`服务 -> PassWall -> 组件更新`）直接一键更新 PassWall 主程序（`apk` 原地热更新）与全部代理核心。
