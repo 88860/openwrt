@@ -17,7 +17,7 @@ unused power domains cleanly without pending warnings.
  };
  
  &i2c0 {
-@@ -452,9 +452,27 @@
+@@ -452,9 +452,33 @@
  &vop {
  	assigned-clocks = <&cru DCLK_VOP0>, <&cru DCLK_VOP1>;
  	assigned-clock-parents = <&pmucru PLL_HPLL>, <&cru PLL_VPLL>;
