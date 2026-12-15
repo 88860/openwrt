@@ -61,6 +61,26 @@ if [ -f "${LEDS_VIEW}" ]; then
   echo "[diy-part2] Removed ${LEDS_VIEW}"
 fi
 
+# 2b. 补齐 DNSPod 国际版 (dnspod.com / api.dnspod.com) DDNS 脚本与配置
+DNSPOD_CN_SH="feeds/packages/net/ddns-scripts/files/usr/lib/ddns/update_dnspod_cn.sh"
+if [ -f "${DNSPOD_CN_SH}" ]; then
+  mkdir -p files/usr/lib/ddns files/usr/share/ddns/default
+  sed 's|https://dnsapi\.cn|https://api.dnspod.com|g' "${DNSPOD_CN_SH}" > files/usr/lib/ddns/update_dnspod_com.sh
+  chmod 0755 files/usr/lib/ddns/update_dnspod_com.sh
+  cat << 'JSONEOF' > files/usr/share/ddns/default/dnspod.com.json
+{
+	"name": "dnspod.com",
+	"ipv4": {
+		"url": "update_dnspod_com.sh"
+	},
+	"ipv6": {
+		"url": "update_dnspod_com.sh"
+	}
+}
+JSONEOF
+  echo "[diy-part2] Installed dnspod.com (international API) DDNS provider"
+fi
+
 # 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
 #    覆盖拨号主路由 / 旁路由 / 代理客户端（VLESS TCP + Hysteria2 QUIC/UDP）全场景
 mkdir -p files/etc
@@ -177,10 +197,22 @@ uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].log_size='128'
 uci commit system
 
-# 默认主题保持官方 bootstrap，界面语言锁定单简体中文
+# 默认主题保持官方 bootstrap，界面保留中英双语且默认简体中文
 if uci -q get luci.main >/dev/null 2>&1; then
   uci set luci.main.lang='zh_cn'
+  uci set luci.languages.en='English'
   uci commit luci
+fi
+
+# 彻底清理 ddns-scripts-services 强制带入的冷门商家 JSON，仅保留 5 个主流服务商
+if [ -d /usr/share/ddns/default ]; then
+  for f in /usr/share/ddns/default/*.json; do
+    [ -e "\$f" ] || continue
+    case "\$(basename "\$f")" in
+      aliyun.com.json|cloudflare.com-v4.json|dnspod.com.json|dnspod.cn.json|dnspod.cn-v3.json) ;;
+      *) rm -f "\$f" ;;
+    esac
+  done
 fi
 
 # 使用 OpenWrt 原生 /etc/modules.d/ 传参机制设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
