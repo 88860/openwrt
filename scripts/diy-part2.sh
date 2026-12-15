@@ -81,6 +81,38 @@ JSONEOF
   echo "[diy-part2] Installed dnspod.com (international API) DDNS provider"
 fi
 
+# 2c. 编译期直接清空 ddns-scripts-services 的冷门商家安装列表（彻底不打进镜像，无需运行期清理）
+DDNS_MK="feeds/packages/net/ddns-scripts/Makefile"
+if [ -f "${DDNS_MK}" ]; then
+  python3 - "${DDNS_MK}" << 'PYEOF'
+import re, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+replacement = (
+    "define Package/ddns-scripts-services/install
+"
+    "	$(INSTALL_DIR) $(1)/usr/share/ddns/default
+"
+    "endef"
+)
+new_text, count = re.subn(
+    r"define Package/ddns-scripts-services/install
+.*?
+endef",
+    lambda _m: replacement,
+    text,
+    count=1,
+    flags=re.DOTALL,
+)
+if count != 1:
+    raise SystemExit("Failed to patch Package/ddns-scripts-services/install in ddns-scripts/Makefile")
+p.write_text(new_text, encoding="utf-8")
+print("[diy-part2] Pruned ddns-scripts-services at build time (0 unwanted DDNS providers packaged)")
+PYEOF
+fi
+
 # 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
 #    覆盖拨号主路由 / 旁路由 / 代理客户端（VLESS TCP + Hysteria2 QUIC/UDP）全场景
 mkdir -p files/etc
@@ -202,17 +234,6 @@ if uci -q get luci.main >/dev/null 2>&1; then
   uci set luci.main.lang='zh_cn'
   uci set luci.languages.en='English'
   uci commit luci
-fi
-
-# 彻底清理 ddns-scripts-services 强制带入的冷门商家 JSON，仅保留 5 个主流服务商
-if [ -d /usr/share/ddns/default ]; then
-  for f in /usr/share/ddns/default/*.json; do
-    [ -e "\$f" ] || continue
-    case "\$(basename "\$f")" in
-      aliyun.com.json|cloudflare.com-v4.json|dnspod.com.json|dnspod.cn.json|dnspod.cn-v3.json) ;;
-      *) rm -f "\$f" ;;
-    esac
-  done
 fi
 
 # 使用 OpenWrt 原生 /etc/modules.d/ 传参机制设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）

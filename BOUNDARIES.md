@@ -105,6 +105,6 @@
 
 ## 8. 精选原生应用服务包
 
-- **精选主流 DDNS（原生双栈）**：补齐 `dnspod.com`（国际版 `https://api.dnspod.com`）并在首次启动自动清理 `ddns-scripts-services` 强制带入的 70+ 冷门商家 JSON，网页端下拉菜单仅保留 5 个主流服务商：`aliyun.com`、`cloudflare.com-v4`、`dnspod.com`、`dnspod.cn`、`dnspod.cn-v3`。
+- **精选主流 DDNS（原生双栈）**：补齐 `dnspod.com`（国际版 `https://api.dnspod.com`）并在编译期直接清空 `ddns-scripts-services` 的安装列表（70+ 冷门商家 JSON 彻底不打进镜像，零运行期清理），网页端下拉菜单仅保留 5 个主流服务商：`aliyun.com`、`cloudflare.com-v4`、`dnspod.com`、`dnspod.cn`、`dnspod.cn-v3`。
 - **纯 `nftables` 版 UPnP**：使用 `miniupnpd-nftables` + `luci-app-upnp`，**显式禁止**拉起 `miniupnpd-iptables`。
 - **PassWall 最新版（纯 `nftables`）**：前置接入官方 `Openwrt-Passwall/openwrt-passwall` 与 `openwrt-passwall-packages` (`main`)，强制关闭 `Iptables_Transparent_Proxy` 仅启用 `Nftables_Transparent_Proxy`，内置 `Xray` / `Sing-Box` / `Hysteria2` / `Geoview` / `V2ray_Geodata` 及 `unzip` / `ca-certificates`，支持在 LuCI 网页端（`服务 -> PassWall -> 组件更新`）直接一键更新 PassWall 主程序（`apk` 原地热更新）与全部代理核心。
