@@ -61,13 +61,13 @@ if [ -f "${LEDS_VIEW}" ]; then
   echo "[diy-part2] Removed ${LEDS_VIEW}"
 fi
 
-# 2b. 补齐 DNSPod 国际版 (dnspod.com / api.dnspod.com) DDNS 脚本与配置
-DNSPOD_CN_SH="feeds/packages/net/ddns-scripts/files/usr/lib/ddns/update_dnspod_cn.sh"
-if [ -f "${DNSPOD_CN_SH}" ]; then
-  mkdir -p files/usr/lib/ddns files/usr/share/ddns/default
-  sed 's|https://dnsapi\.cn|https://api.dnspod.com|g' "${DNSPOD_CN_SH}" > files/usr/lib/ddns/update_dnspod_com.sh
-  chmod 0755 files/usr/lib/ddns/update_dnspod_com.sh
-  cat << 'JSONEOF' > files/usr/share/ddns/default/dnspod.com.json
+# 2b. 直接改造官方 ddns-scripts 主包：断开 ddns-scripts-services 强制依赖，内置 5 家主流服务商
+#     (aliyun.com / cloudflare.com-v4 / dnspod.com 国际版 / dnspod.cn / dnspod.cn-v3)，不再安装任何独立子包
+DDNS_DIR="feeds/packages/net/ddns-scripts"
+if [ -f "${DDNS_DIR}/Makefile" ] && [ -f "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_cn.sh" ]; then
+  sed 's|https://dnsapi\.cn|https://api.dnspod.com|g'     "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_cn.sh"     > "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_com.sh"
+  chmod 0755 "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_com.sh"
+  cat << 'JSONEOF' > "${DDNS_DIR}/files/usr/share/ddns/default/dnspod.com.json"
 {
 	"name": "dnspod.com",
 	"ipv4": {
@@ -78,39 +78,67 @@ if [ -f "${DNSPOD_CN_SH}" ]; then
 	}
 }
 JSONEOF
-  echo "[diy-part2] Installed dnspod.com (international API) DDNS provider"
-fi
 
-# 2c. 编译期直接清空 ddns-scripts-services 的冷门商家安装列表（彻底不打进镜像，无需运行期清理）
-DDNS_MK="feeds/packages/net/ddns-scripts/Makefile"
-if [ -f "${DDNS_MK}" ]; then
-  python3 - "${DDNS_MK}" << 'PYEOF'
+  python3 - "${DDNS_DIR}/Makefile" << 'PYEOF'
 import re, sys
 from pathlib import Path
 
 p = Path(sys.argv[1])
 text = p.read_text(encoding="utf-8")
-replacement = (
-    "define Package/ddns-scripts-services/install
+
+# 1) Replace +ddns-scripts-services dependency on main ddns-scripts package with +curl +openssl-util
+new_text, c1 = re.subn(
+    r"(DEPENDS:=)\+ddns-scripts-services",
+    r"+curl +openssl-util",
+    text,
+    count=1,
+)
+if c1 != 1:
+    raise SystemExit("Failed to update DEPENDS in ddns-scripts/Makefile")
+
+# 2) Append the 5 mainstream provider scripts + JSONs directly into Package/ddns-scripts/install
+extra_install = (
+    "
+	$(INSTALL_DIR) $(1)/usr/share/ddns/default
 "
-    "	$(INSTALL_DIR) $(1)/usr/share/ddns/default
+    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_aliyun_com.sh $(1)/usr/lib/ddns/
+"
+    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_cloudflare_com_v4.sh $(1)/usr/lib/ddns/
+"
+    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn.sh $(1)/usr/lib/ddns/
+"
+    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn_v3.sh $(1)/usr/lib/ddns/
+"
+    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_com.sh $(1)/usr/lib/ddns/
+"
+    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/aliyun.com.json $(1)/usr/share/ddns/default/
+"
+    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/cloudflare.com-v4.json $(1)/usr/share/ddns/default/
+"
+    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn.json $(1)/usr/share/ddns/default/
+"
+    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn-v3.json $(1)/usr/share/ddns/default/
+"
+    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.com.json $(1)/usr/share/ddns/default/
 "
     "endef"
 )
-new_text, count = re.subn(
-    r"define Package/ddns-scripts-services/install
-.*?
+new_text, c2 = re.subn(
+    r"(define Package/ddns-scripts/install
+.*?)
 endef",
-    lambda _m: replacement,
-    text,
+    lambda m: m.group(1) + extra_install,
+    new_text,
     count=1,
     flags=re.DOTALL,
 )
-if count != 1:
-    raise SystemExit("Failed to patch Package/ddns-scripts-services/install in ddns-scripts/Makefile")
+if c2 != 1:
+    raise SystemExit("Failed to update Package/ddns-scripts/install in ddns-scripts/Makefile")
+
 p.write_text(new_text, encoding="utf-8")
-print("[diy-part2] Pruned ddns-scripts-services at build time (0 unwanted DDNS providers packaged)")
+print("[diy-part2] Patched ddns-scripts directly: embedded 5 providers & dropped ddns-scripts-services")
 PYEOF
+  rm -f tmp/.packageinfo
 fi
 
 # 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
