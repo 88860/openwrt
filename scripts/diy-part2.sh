@@ -65,7 +65,140 @@ fi
 #     (aliyun.com / cloudflare.com-v4 / dnspod.com 国际版 / dnspod.cn / dnspod.cn-v3)，不再安装任何独立子包
 DDNS_DIR="feeds/packages/net/ddns-scripts"
 if [ -f "${DDNS_DIR}/Makefile" ] && [ -f "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_cn.sh" ]; then
-  sed 's|https://dnsapi\.cn|https://api.dnspod.com|g'     "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_cn.sh"     > "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_com.sh"
+  cat << 'DNSPODCOMEOF' > "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_com.sh"
+#!/bin/sh
+# DNSPod International (https://api.dnspod.com) DDNS update script
+# Uses Domain.Info (domain -> domain_id) + Record.List / Record.Create / Record.Modify (record_line=default)
+
+[ -z "$username" ] && write_log 14 "Configuration error! [User name] cannot be empty"
+[ -z "$password" ] && write_log 14 "Configuration error! [Password] cannot be empty"
+
+[ -n "$CURL_SSL" ] || write_log 13 "Dnspod communication require cURL with SSL support. Please install"
+[ -n "$CURL_PROXY" ] || write_log 13 "cURL: libcurl compiled without Proxy support"
+
+__URLBASE="https://api.dnspod.com"
+
+[ "${domain:0:2}" = "@." ] && domain="${domain/./}"
+[ "$domain" = "${domain/@/}" ] && domain="${domain/./@}"
+__HOST="${domain%%@*}"
+__DOMAIN="${domain#*@}"
+[ -z "$__HOST" ] || [ "$__HOST" = "$__DOMAIN" ] && __HOST=@
+
+[ "$use_ipv6" = 0 ] && __TYPE=A || __TYPE=AAAA
+
+build_command() {
+	__CMDBASE="$CURL -Ss"
+	if [ -n "$bind_network" ]; then
+		local __DEVICE
+		network_get_device __DEVICE "$bind_network" || write_log 13 "Can not detect local device using 'network_get_device $bind_network' - Error: '$?'"
+		write_log 7 "Force communication via device '$__DEVICE'"
+		__CMDBASE="$__CMDBASE --interface $__DEVICE"
+	fi
+	if [ "$force_ipversion" = 1 ]; then
+		[ "$use_ipv6" = 0 ] && __CMDBASE="$__CMDBASE -4" || __CMDBASE="$__CMDBASE -6"
+	fi
+	if [ "$use_https" = 1 ]; then
+		if [ "$cacert" = IGNORE ]; then
+			__CMDBASE="$__CMDBASE --insecure"
+		elif [ -f "$cacert" ]; then
+			__CMDBASE="$__CMDBASE --cacert $cacert"
+		elif [ -d "$cacert" ]; then
+			__CMDBASE="$__CMDBASE --capath $cacert"
+		elif [ -n "$cacert" ]; then
+			write_log 14 "No valid certificate(s) found at '$cacert' for HTTPS communication"
+		fi
+	fi
+	[ -z "$proxy" ] && __CMDBASE="$__CMDBASE --noproxy '*'"
+	__CMDBASE="$__CMDBASE -d"
+}
+
+dnspod_transfer() {
+	__CNT=0
+	case "$1" in
+	d) __A="$__CMDBASE '$__POST_DOMAIN' $__URLBASE/Domain.Info" ;;
+	0) __A="$__CMDBASE '$__POST' $__URLBASE/Record.List" ;;
+	1) __A="$__CMDBASE '$__POST1' $__URLBASE/Record.Create" ;;
+	2) __A="$__CMDBASE '$__POST1&record_id=$__RECID&ttl=$__TTL' $__URLBASE/Record.Modify" ;;
+	esac
+
+	write_log 7 "#> $__A"
+	while ! __TMP=$(eval "$__A" 2>&1); do
+		write_log 3 "[$__TMP]"
+		if [ "$VERBOSE" -gt 1 ]; then
+			write_log 4 "Transfer failed - detailed mode: $VERBOSE - Do not try again after an error"
+			return 1
+		fi
+		__CNT=$((__CNT + 1))
+		[ "$retry_max_count" -gt 0 ] && [ "$__CNT" -gt "$retry_max_count" ] && write_log 14 "Transfer failed after $retry_max_count retries"
+		write_log 4 "Transfer failed - $__CNT Try again in $RETRY_SECONDS seconds"
+		sleep "$RETRY_SECONDS" &
+		PID_SLEEP=$!
+		wait "$PID_SLEEP"
+		PID_SLEEP=0
+	done
+	__ERR=$(jsonfilter -s "$__TMP" -e "@.status.code")
+	[ "$__ERR" = 1 ] && return 0
+	[ "$__ERR" = 10 ] && [ "$1" = 0 ] && return 0
+	__TMP=$(jsonfilter -s "$__TMP" -e "@.status.message")
+	local A="$(date +%H%M%S) ERROR : [$__TMP] - Terminate process"
+	logger -p user.err -t "ddns-scripts[$$]" "$SECTION_ID: ${A:15}"
+	printf "%s\n" " $A" >>"$LOGFILE"
+	exit 1
+}
+
+add_domain() {
+	dnspod_transfer 1
+	printf "%s\n" " $(date +%H%M%S)       : Record add successfully: [$([ "$__HOST" = @ ] || echo "$__HOST.")$__DOMAIN],[IP:$__IP]" >>"$LOGFILE"
+	return 0
+}
+
+update_domain() {
+	dnspod_transfer 2
+	printf "%s\n" " $(date +%H%M%S)       : Record modified successfully: [$([ "$__HOST" = @ ] || echo "$__HOST.")$__DOMAIN],[IP:$__IP],[TTL:$__TTL]" >>"$LOGFILE"
+	return 0
+}
+
+describe_domain() {
+	ret=0
+	__POST_DOMAIN="login_token=$username,$password&format=json&domain=$__DOMAIN"
+	dnspod_transfer d
+	__DOMAIN_ID=$(jsonfilter -s "$__TMP" -e "@.domain.id")
+	[ -z "$__DOMAIN_ID" ] && write_log 14 "Could not detect domain_id for '$__DOMAIN' on api.dnspod.com"
+
+	__POST="login_token=$username,$password&format=json&domain_id=$__DOMAIN_ID&sub_domain=$__HOST"
+	__POST1="$__POST&value=$__IP&record_type=$__TYPE&record_line=default"
+	dnspod_transfer 0
+	__RAW="$__TMP"
+	__TMP=$(jsonfilter -s "$__RAW" -e "@.records[@.type='$__TYPE' && @.line='Default']")
+	[ -z "$__TMP" ] && __TMP=$(jsonfilter -s "$__RAW" -e "@.records[@.type='$__TYPE' && @.line='default']")
+	if [ -z "$__TMP" ]; then
+		printf "%s\n" " $(date +%H%M%S)       : Record not exist: [$([ "$__HOST" = @ ] || echo "$__HOST.")$__DOMAIN]" >>"$LOGFILE"
+		ret=1
+	else
+		__RECIP=$(jsonfilter -s "$__TMP" -e "@.value")
+		if [ "$__RECIP" != "$__IP" ]; then
+			__RECID=$(jsonfilter -s "$__TMP" -e "@.id")
+			__TTL=$(jsonfilter -s "$__TMP" -e "@.ttl")
+			printf "%s\n" " $(date +%H%M%S)       : Record needs to be updated: [Record IP:$__RECIP] [Local IP:$__IP]" >>"$LOGFILE"
+			ret=2
+		fi
+	fi
+}
+
+build_command
+describe_domain
+if [ "$ret" = 1 ]; then
+	sleep 3
+	add_domain
+elif [ "$ret" = 2 ]; then
+	sleep 3
+	update_domain
+else
+	printf "%s\n" " $(date +%H%M%S)       : Record needs not update: [Record IP:$__RECIP] [Local IP:$__IP]" >>"$LOGFILE"
+fi
+
+return 0
+DNSPODCOMEOF
   chmod 0755 "${DDNS_DIR}/files/usr/lib/ddns/update_dnspod_com.sh"
   cat << 'JSONEOF' > "${DDNS_DIR}/files/usr/share/ddns/default/dnspod.com.json"
 {
@@ -89,7 +222,7 @@ text = p.read_text(encoding="utf-8")
 # 1) Replace +ddns-scripts-services dependency on main ddns-scripts package with +curl +openssl-util
 new_text, c1 = re.subn(
     r"(DEPENDS:=)\+ddns-scripts-services",
-    r"+curl +openssl-util",
+    r"\1+curl +openssl-util",
     text,
     count=1,
 )
@@ -98,35 +231,21 @@ if c1 != 1:
 
 # 2) Append the 5 mainstream provider scripts + JSONs directly into Package/ddns-scripts/install
 extra_install = (
-    "
-	$(INSTALL_DIR) $(1)/usr/share/ddns/default
-"
-    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_aliyun_com.sh $(1)/usr/lib/ddns/
-"
-    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_cloudflare_com_v4.sh $(1)/usr/lib/ddns/
-"
-    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn.sh $(1)/usr/lib/ddns/
-"
-    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn_v3.sh $(1)/usr/lib/ddns/
-"
-    "	$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_com.sh $(1)/usr/lib/ddns/
-"
-    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/aliyun.com.json $(1)/usr/share/ddns/default/
-"
-    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/cloudflare.com-v4.json $(1)/usr/share/ddns/default/
-"
-    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn.json $(1)/usr/share/ddns/default/
-"
-    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn-v3.json $(1)/usr/share/ddns/default/
-"
-    "	$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.com.json $(1)/usr/share/ddns/default/
-"
+    "\n\t$(INSTALL_DIR) $(1)/usr/share/ddns/default\n"
+    "\t$(INSTALL_BIN) ./files/usr/lib/ddns/update_aliyun_com.sh $(1)/usr/lib/ddns/\n"
+    "\t$(INSTALL_BIN) ./files/usr/lib/ddns/update_cloudflare_com_v4.sh $(1)/usr/lib/ddns/\n"
+    "\t$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn.sh $(1)/usr/lib/ddns/\n"
+    "\t$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_cn_v3.sh $(1)/usr/lib/ddns/\n"
+    "\t$(INSTALL_BIN) ./files/usr/lib/ddns/update_dnspod_com.sh $(1)/usr/lib/ddns/\n"
+    "\t$(INSTALL_DATA) ./files/usr/share/ddns/default/aliyun.com.json $(1)/usr/share/ddns/default/\n"
+    "\t$(INSTALL_DATA) ./files/usr/share/ddns/default/cloudflare.com-v4.json $(1)/usr/share/ddns/default/\n"
+    "\t$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn.json $(1)/usr/share/ddns/default/\n"
+    "\t$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.cn-v3.json $(1)/usr/share/ddns/default/\n"
+    "\t$(INSTALL_DATA) ./files/usr/share/ddns/default/dnspod.com.json $(1)/usr/share/ddns/default/\n"
     "endef"
 )
 new_text, c2 = re.subn(
-    r"(define Package/ddns-scripts/install
-.*?)
-endef",
+    r"(define Package/ddns-scripts/install\n.*?)\nendef",
     lambda m: m.group(1) + extra_install,
     new_text,
     count=1,
@@ -260,7 +379,6 @@ uci commit system
 # 默认主题保持官方 bootstrap，界面保留中英双语且默认简体中文
 if uci -q get luci.main >/dev/null 2>&1; then
   uci set luci.main.lang='zh_cn'
-  uci set luci.languages.en='English'
   uci commit luci
 fi
 
