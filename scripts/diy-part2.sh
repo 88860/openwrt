@@ -674,6 +674,17 @@ POEOF
   echo "[diy-part2] Added zh_Hans translations for CPU usage / CPU temp / Disk temp"
 fi
 
+# 2c-fix. 消除 OpenWrt-nikki 中 mihomo-alpha 与 mihomo-meta 互相 CONFLICTS 导致的 Kconfig 循环依赖
+#         仅保留默认稳定版 mihomo-meta（PROVIDES:=mihomo）
+if [ -d "feeds/nikki/mihomo-alpha" ] || [ -L "package/feeds/nikki/mihomo-alpha" ]; then
+  rm -rf package/feeds/nikki/mihomo-alpha feeds/nikki/mihomo-alpha
+  if [ -f "feeds/nikki/mihomo-meta/Makefile" ]; then
+    sed -i '/^[[:space:]]*CONFLICTS:=mihomo-alpha$/d' feeds/nikki/mihomo-meta/Makefile
+  fi
+  rm -rf tmp
+  echo "[diy-part2] Removed mihomo-alpha and resolved Kconfig recursive dependency in mihomo-meta"
+fi
+
 # 2d. Nikki 仅保留 Zashboard 单一面板，并在编译期预置 Zashboard 静态文件至 /etc/nikki/run/ui
 NIKKI_MIXIN_JS="feeds/nikki/luci-app-nikki/htdocs/luci-static/resources/view/nikki/mixin.js"
 if [ -f "${NIKKI_MIXIN_JS}" ]; then
