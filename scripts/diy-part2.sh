@@ -102,8 +102,26 @@ fi
 
 LUCI_CFG="feeds/luci/modules/luci-base/root/etc/config/luci"
 if [ -f "${LUCI_CFG}" ]; then
-  sed -i "s/option lang 'auto'/option lang 'zh_cn'/" "${LUCI_CFG}"
-  echo "[diy-part2] Baked default LuCI language zh_cn into /etc/config/luci"
+  python3 - "${LUCI_CFG}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+if "option lang 'auto'" in text:
+    text = text.replace("option lang 'auto'", "option lang 'zh_cn'", 1)
+elif "option lang 'zh_cn'" not in text:
+    raise SystemExit("Failed to find option lang in /etc/config/luci")
+if "option en 'English'" not in text:
+    anchor = "config internal 'languages'
+"
+    if anchor not in text:
+        raise SystemExit("Failed to find config internal 'languages' in /etc/config/luci")
+    text = text.replace(anchor, anchor + "	option en 'English'
+", 1)
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Baked default LuCI language zh_cn & bilingual en into /etc/config/luci")
+PYEOF
 fi
 
 IRQBAL_CFG="feeds/packages/utils/irqbalance/files/irqbalance.config"

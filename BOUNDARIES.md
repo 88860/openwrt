@@ -6,6 +6,7 @@
 
 ## 1. 绝对原生、全栈最新与主线去冗策略（Absolute Native · Rolling Latest）
 
+- **双最新硬性铁律（Latest Linux + Latest OpenWrt，不可妥协）**：每次构建与迭代必须**同时**强制跟进两个最新上游：① **OpenWrt 最新主线**——CI 每次浅克隆官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新 HEAD 并实时拉取最新官方 feeds 与 `OpenWrt-nikki` `main`，严禁锁死旧提交或退回旧稳定发行版分支；② **Linux 最新内核**——自主原生移植并持续跟进 `kernel.org` 最新 Stable/Mainline 内核（当前为 **Linux 7.4**）。
 - **绝对原生与纯编译期固化铁律**：所有系统配置、防火墙策略、数据包引导、双栈网络/DNS、LuCI 默认语言、首页原生监控、Nikki Zashboard 面板与内核参数**均在编译期直接固化进源码与静态配置文件**，固件内**零自定义开机脚本**（零自定义 `uci-defaults`、零自定义 `rc.local`、零自定义 `hotplug.d`、零自定义 `/etc/init.d/` 常驻服务）。
 - **OpenWrt 主线最新但不盲从默认**：用户态、工具链、官方 feeds（`packages`、`luci`、`routing`、`video`）始终跟随官方 [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `main` 分支最新版本，**禁止切换至 LEDE 或其他魔改发行版底座**；同时对官方 `main` 保留的历史遗留、无用组件与负优化配置逐项审计剔除：
   - **Feeds 精准去冗**：在 `diy-part1.sh` 剔除无跨源依赖的 `telephony`（VoIP）源；保留 `video` 源以满足 `gst1-plugins-base` 的 `libmesa`/`libwayland`/`libgraphene` 跨源索引零警告，但在 `feeds update -a` 后、`feeds install -a` 前精准删除上游存在 Kconfig 循环依赖报错且软路由无用的 `feeds/video/frameworks/qt5` 与 `qt6`。
@@ -30,7 +31,7 @@
 - **基于 Linux 7.4 官方设备树（`rk3568-fastrhino-r66s.dts` / `.dtsi` / `rk3568.dtsi`）核实的精确硬件基线**：
   - **SoC 与供电**：Rockchip RK3568（4 × Cortex-A55，8 档调频 408 MHz–1992 MHz，ARMv8.2-A + Crypto + CRC）；`i2c0` 挂载 `tcs4525` CPU 独立稳压（`REGULATOR_FAN53555=y`）与 `rk809` PMIC/内置 RTC（`MFD_RK8XX_I2C=y` / `REGULATOR_RK808=y` / `RTC_DRV_RK808=y`）。
   - **网络**：`pcie30phy` 拆分 `pcie3x1` + `pcie3x2` 挂载 2 × Realtek RTL8125B 2.5GbE（OpenWrt 官方映射 `eth0=LAN`、`eth1=WAN`，内置 `kmod-r8169`，MAC 由 MicroSD `mmcblk0` CID 确定性生成）。
-  - **存储与外设**：仅 Micro-SDXC（`sdmmc0` · `MMC_DW_ROCKCHIP=y`）、2 × USB 3.0（DWC3 xHCI Host + `extcon`）、1 × 物理 Reset 按键（`kmod-gpio-button-hotplug`）、1 × 蓝色状态灯、`uart2`（`SERIAL_8250_DW=y`）、`tsadc` 温控、`saradc`、`DW_WATCHDOG`。
+  - **存储与外设**：仅 Micro-SDXC（`sdmmc0` · `MMC_DW_ROCKCHIP=y`）、2 × USB 3.0（DWC3 xHCI Host + `extcon`）、1 × 物理 Reset 按键（无头路由默认不装 `kmod-gpio-button-hotplug`）、1 × 蓝色状态灯、`uart2`（`SERIAL_8250_DW=y`）、`tsadc` 温控、`saradc`、`DW_WATCHDOG`。
 - 编译器特调：`CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y` + `CONFIG_TARGET_OPTIONS=y` + `CONFIG_TARGET_OPTIMIZATION="-O2 -pipe -mcpu=cortex-a55+crypto+crc"`。
 - **硬性双层硬件精简原则（软件包层 + 内核 `vmlinux` Kconfig 层同时剔除）**：
   - **消除 1GB/2GB 内存与延迟负优化**：关闭 `TRANSPARENT_HUGEPAGE`（消除 `khugepaged` 内存整理毛刺与常驻进程内存膨胀）、`KSM`、`CRASH_DUMP` / `KEXEC_FILE` / `PROC_VMCORE`、`F2FS_FS`、`BSD_PROCESS_ACCT`、`QUOTA`。
@@ -80,7 +81,7 @@
 ## 6. LuCI 界面、主题与语言
 
 - **默认主题**：保持官方原生 `luci-theme-bootstrap`，不引入第三方主题包。
-- **中英双语、默认中文**：通过 OpenWrt 官方原生总开关 `CONFIG_LUCI_LANG_zh_Hans=y` 为全部已装 LuCI 应用打包简体中文翻译（保留内置英文 `en`），首次启动自动写入 `luci.main.lang='zh_cn'` 与 `luci.languages.en='English'`，默认显示简体中文并支持随时切换英文。
+- **中英双语、默认中文**：通过 OpenWrt 官方原生总开关 `CONFIG_LUCI_LANG_zh_Hans=y` 为全部已装 LuCI 应用打包简体中文翻译（保留内置英文 `en`），编译期直接将 `luci.main.lang='zh_cn'` 与 `luci.languages.en='English'` 固化进 `/etc/config/luci`（零开机脚本），默认显示简体中文并支持随时切换英文。
 - **菜单精简与首页原生监控**：彻底剔除 LuCI **「系统 -> LED 配置」** 与 **「系统 -> 插件」** 菜单；通过 OpenWrt 原生 `rpcd-mod-ucode`（`/usr/share/rpcd/ucode/luci.sysmetrics`，零常驻进程、零开机脚本）与原生 `10_system.js` 在首页系统概览直接展示 **CPU 使用率、CPU 温度与硬盘温度**（中英双语）。
 
 ---
