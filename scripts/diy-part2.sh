@@ -189,6 +189,12 @@ for view_file in "${LEDS_VIEW}" "${PLUGINS_VIEW}"; do
     echo "[diy-part2] Removed ${view_file}"
   fi
 done
+for init_file in package/base-files/files/etc/init.d/led package/base-files/files/etc/init.d/gpio_switch; do
+  if [ -f "${init_file}" ]; then
+    rm -f "${init_file}"
+    echo "[diy-part2] Removed ${init_file}"
+  fi
+done
 
 # 2b. 直接改造官方 ddns-scripts 主包：断开 ddns-scripts-services 强制依赖，内置 5 家主流服务商
 #     (aliyun.com / cloudflare.com-v4 / dnspod.com 国际版 / dnspod.cn / dnspod.cn-v3)，不再安装任何独立子包
