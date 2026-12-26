@@ -171,7 +171,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
           rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 \
-                 feeds/packages/net/smartdns feeds/luci/applications/luci-app-smartdns \
+                 feeds/luci/applications/luci-app-smartdns \
                  feeds/packages/net/mosdns feeds/packages/net/v2ray-geodata \
                  feeds/packages/net/ddns-go feeds/luci/applications/luci-app-ddns-go
           ./scripts/feeds update -i
@@ -183,7 +183,6 @@ jobs:
           rm -rf package/extra
           mkdir -p package/extra
           git clone --depth 1 --branch main   https://github.com/gdy666/luci-app-lucky.git        package/extra/lucky
-          git clone --depth 1 --branch master https://github.com/pymumu/openwrt-smartdns.git      package/extra/smartdns
           git clone --depth 1 --branch master https://github.com/pymumu/luci-app-smartdns.git     package/extra/luci-app-smartdns
           git clone --depth 1 --branch v5     https://github.com/sbwml/luci-app-mosdns.git        package/extra/mosdns
           git clone --depth 1 --branch master https://github.com/sbwml/v2ray-geodata.git          package/extra/v2ray-geodata
@@ -198,8 +197,9 @@ jobs:
         working-directory: openwrt
         run: |
           bash "$GITHUB_WORKSPACE/scripts/apply-kernel.sh" "${{ matrix.kernel_arch }}"
-          KVER="$(awk -F= '/^LINUX_VERSION-/{print $2; exit}' target/linux/generic/kernel-* | tr -d ' ')"
-          echo "KERNEL_VER=${KVER}" >> "$GITHUB_ENV"
+          KPATCH="$(awk -F:= '/^KERNEL_PATCHVER/{gsub(/[[:space:]]/, "", $2); print $2; exit}' "target/linux/${{ matrix.kernel_arch }}/Makefile")"
+          KSUB="$(awk -F= '/^LINUX_VERSION-/{gsub(/[[:space:]]/, "", $2); print $2; exit}' "target/linux/generic/kernel-${KPATCH}")"
+          echo "KERNEL_VER=${KPATCH}${KSUB}" >> "$GITHUB_ENV"
 
       - name: Configure
         working-directory: openwrt
