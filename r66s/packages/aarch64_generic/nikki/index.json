@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "architecture": "aarch64_generic",
+  "packages": {
+    "luci-app-nikki": "1.27.0-r1",
+    "luci-i18n-nikki-zh-cn": "26.346.40537~2f47af5",
+    "mihomo-meta": "1.19.35",
+    "nikki": "2026.12.12-r1"
+  }
+}
