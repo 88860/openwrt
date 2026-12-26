@@ -1,0 +1,70 @@
+From: openwrt-custom
+Subject: [PATCH] firewall4: remove hardware flow offloading support
+
+Completely strip hardware flow offloading (flags offload / nft_try_hw_offload)
+while retaining native nftables software flow offloading.
+---
+ root/usr/share/firewall4/templates/ruleset.uc |  3 ---
+ root/usr/share/ucode/fw4.uc                   | 24 +-----------------------
+ 2 files changed, 1 insertion(+), 26 deletions(-)
+
+--- a/root/usr/share/firewall4/templates/ruleset.uc
++++ b/root/usr/share/firewall4/templates/ruleset.uc
+@@ -22,9 +22,6 @@
+ 		hook ingress priority 0;
+ 		devices = {{ fw4.set(flowtable_devices, true) }};
+ 		counter;
+-{% if (fw4.default_option("flow_offloading_hw")): %}
+-		flags offload;
+-{% endif %}
+ 	}
+ 
+ 
+--- a/root/usr/share/ucode/fw4.uc
++++ b/root/usr/share/ucode/fw4.uc
+@@ -626,21 +626,6 @@
+ 	return info || [];
+ }
+ 
+-function nft_try_hw_offload(devices) {
+-	let nft_test = `
+-		add table inet fw4-hw-offload-test;
+-		add flowtable inet fw4-hw-offload-test ft {
+-			hook ingress priority 0;
+-			devices = { "${join('", "', devices)}" };
+-			flags offload;
+-		}
+-	`;
+-
+-	let rc = system(`/usr/sbin/nft -c '${replace(nft_test, "'", "'\\''")}' 2>/dev/null`);
+-
+-	return (rc == 0);
+-}
+-
+ /* Protocols the kernel can key a fullcone mapping by: those with ports. */
+ const FULLCONE_PROTOS = [ "tcp", "udp", "udplite", "sctp", "dccp" ];
+ 
+@@ -759,14 +744,6 @@
+ 
+ 		devices = drop_covered_devices(sort(uniq(devices)));
+ 
+-		// the same devices serve a hardware flowtable: the software path
+-		// takes the flows the hardware does not
+-		if (this.default_option("flow_offloading_hw") &&
+-		    length(devices) && !nft_try_hw_offload(devices)) {
+-			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
+-			this.state.defaults.flow_offloading_hw = false;
+-		}
+-
+ 		return devices;
+ 	},
+ 
+@@ -2429,7 +2406,7 @@
+ 			custom_chains: [ "bool", null, UNSUPPORTED ],
+ 			disable_ipv6: [ "bool", null, UNSUPPORTED ],
+ 			flow_offloading: [ "bool", "0" ],
+-			flow_offloading_hw: [ "bool", "0" ],
++			flow_offloading_hw: [ "bool", null, UNSUPPORTED ],
+ 
+ 			auto_includes: [ "bool", "1" ]
+ 		});

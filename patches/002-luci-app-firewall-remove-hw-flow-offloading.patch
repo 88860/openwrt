@@ -1,0 +1,32 @@
+From: openwrt-custom
+Subject: [PATCH] luci-app-firewall: remove hardware flow offloading option
+
+Remove the Hardware flow offloading choice from the Routing/NAT Offloading
+dropdown while keeping None and Software flow offloading.
+---
+ htdocs/luci-static/resources/view/firewall/zones.js | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
+
+--- a/htdocs/luci-static/resources/view/firewall/zones.js
++++ b/htdocs/luci-static/resources/view/firewall/zones.js
+@@ -86,18 +86,14 @@ return view.extend({
+ 			o = s.option(form.RichListValue, "offloading_type", _("Flow offloading type"));
+ 			o.value('0', _("None"));
+ 			o.value('1', _("Software flow offloading"), _('Software based offloading for routing/NAT.'));
+-			o.value('2', _("Hardware flow offloading"), _('Hardware based offloading for routing with/without NAT.') + ' ' + _(' Requires hardware NAT support.'));
+ 			o.optional = false;
+ 			o.load = function (section_id) {
+ 				const flow_offloading = uci.get('firewall', section_id, 'flow_offloading');
+-				const flow_offloading_hw = uci.get('firewall', section_id, 'flow_offloading_hw');
+-				return (flow_offloading === '1')
+-					? (flow_offloading_hw === '1' ? '2' : '1')
+-					: '0';
++				return (flow_offloading === '1') ? '1' : '0';
+ 			};
+ 			o.write = function(section_id, value) {
+ 				uci.set('firewall', section_id, 'flow_offloading', value === '0' ? null : '1');
+-				uci.set('firewall', section_id, 'flow_offloading_hw', value === '2' ? '1' : null);
++				uci.set('firewall', section_id, 'flow_offloading_hw', null);
+ 			};
+ 		}
+ 

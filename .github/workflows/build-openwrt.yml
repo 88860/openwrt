@@ -1,4 +1,4 @@
-name: Build OpenWrt main (Linux 7.3.8 · x86_64 & R66S)
+name: Build OpenWrt main (Linux 7.4 · x86_64 & R66S)
 
 on:
   workflow_dispatch:
@@ -126,9 +126,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
-          key: openwrt-7.3.8-${{ matrix.profile }}-dl-${{ env.OPENWRT_SHA }}-${{ hashFiles('configs/*.config', 'scripts/apply-kernel-7.3.sh') }}
+          key: openwrt-7.4-${{ matrix.profile }}-dl-${{ env.OPENWRT_SHA }}-${{ hashFiles('configs/*.config', 'scripts/apply-kernel-7.4.sh') }}
           restore-keys: |
-            openwrt-7.3.8-${{ matrix.profile }}-dl-
+            openwrt-7.4-${{ matrix.profile }}-dl-
 
       - name: Restore host tools & cross-toolchain cache
         id: cache-toolchain
@@ -138,19 +138,19 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-7.3.8-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-${{ hashFiles('patches/990-tcp-bbrv3-linux-7.3.8.patch', 'scripts/apply-kernel-7.3.sh') }}
+          key: openwrt-7.4-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-${{ hashFiles('patches/990-tcp-bbrv3-linux-7.4.patch', 'scripts/apply-kernel-7.4.sh') }}
           restore-keys: |
-            openwrt-7.3.8-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-
+            openwrt-7.4-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-
 
-      - name: Restore compiler objects cache (ccache · Kernel 7.3.8 + packages)
+      - name: Restore compiler objects cache (ccache · Kernel 7.4 + packages)
         id: cache-ccache
         if: inputs.enable_ccache != false
         uses: actions/cache/restore@v6
         with:
           path: openwrt/.ccache
-          key: openwrt-7.3.8-${{ matrix.profile }}-ccache-${{ github.sha }}-${{ github.run_id }}
+          key: openwrt-7.4-${{ matrix.profile }}-ccache-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
-            openwrt-7.3.8-${{ matrix.profile }}-ccache-
+            openwrt-7.4-${{ matrix.profile }}-ccache-
 
       - name: Run diy-part1 & update feeds (0-warning audit)
         working-directory: openwrt
@@ -170,10 +170,10 @@ jobs:
           fi
           echo "Feeds audit passed: 0 warnings."
 
-      - name: Overlay Linux 7.3.8 + BBRv3 + nftables FullCone NAT
+      - name: Overlay Linux 7.4 + BBRv3 + nftables FullCone NAT
         working-directory: openwrt
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/apply-kernel-7.3.sh" "${{ matrix.kernel_arch }}"
+          bash "$GITHUB_WORKSPACE/scripts/apply-kernel-7.4.sh" "${{ matrix.kernel_arch }}"
 
       - name: Apply diy-part2 & validate defconfig (0-warning gate)
         working-directory: openwrt
@@ -203,7 +203,7 @@ jobs:
           make download -j"${DL_JOBS}"
           find dl -size -1024c -exec ls -l {} \; -delete
 
-      - name: Prepare & verify Linux 7.3.8 kernel patches (0-fuzz audit)
+      - name: Prepare & verify Linux 7.4 kernel patches (0-fuzz audit)
         working-directory: openwrt
         run: |
           BUILD_JOBS="$(($(nproc) * 2))"
@@ -217,13 +217,13 @@ jobs:
             echo "Detected kernel patch fuzz or rejection — must fix root cause."
             exit 1
           fi
-          echo "Kernel 7.3.8 + BBRv3 + FullCone patch audit passed cleanly."
+          echo "Kernel 7.4 + BBRv3 + FullCone patch audit passed cleanly."
 
-      - name: Compile Linux 7.3.8 kernel (cached via ccache)
+      - name: Compile Linux 7.4 kernel (cached via ccache)
         working-directory: openwrt
         run: |
           BUILD_JOBS="$(($(nproc) * 2))"
-          echo "Compiling Linux 7.3.8 kernel for ${{ matrix.profile }} with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
+          echo "Compiling Linux 7.4 kernel for ${{ matrix.profile }} with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
           make target/linux/compile -j"${BUILD_JOBS}" || make target/linux/compile -j1 V=s
           if [ "${{ inputs.enable_ccache }}" != "false" ] && [ -d .ccache ]; then
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
@@ -253,7 +253,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: openwrt-7.4-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
           path: firmware/
           retention-days: 14
 
@@ -261,15 +261,15 @@ jobs:
         if: inputs.upload_release != false
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: openwrt-7.3.8-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
-          name: OpenWrt main · Linux 7.3.8 (${{ matrix.profile }}) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
+          tag_name: openwrt-7.4-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: OpenWrt main · Linux 7.4 (${{ matrix.profile }}) ${{ env.BUILD_DATE }} (${{ env.OPENWRT_SHA }})
           body: |
             - **源码底座**：官方原生 `openwrt/openwrt` (`main` / `${{ env.OPENWRT_SHA }}`)
-            - **Linux 内核**：自主移植最新 **Linux 7.3.8**（完整子目标 Kconfig 移植，用户态/工具链/feeds 保持官方最新）
+            - **Linux 内核**：自主移植最新 **Linux 7.4**（完整子目标 Kconfig 移植，用户态/工具链/feeds 保持官方最新）
             - **目标设备**：${{ matrix.display_name }}
             - **内核级特调**：`PREEMPT_NONE`、`BBRv3 + FQ` 编译期默认、`BPF_JIT_ALWAYS_ON`、`NET_RX_BUSY_POLL`、`PCIEASPM_PERFORMANCE`
-            - **防火墙与转发**：纯 `firewall4` (`nftables`) + 原生 `FullCone NAT` + `Software Flow Offloading` + `gro_normal_batch=16` + Conntrack 4:1 `hashsize` + 网卡 Ring Buffer 拉满 + 关闭 2.5G EEE 节能
-            - **界面精简**：彻底剔除 LuCI `系统 -> LED 配置` 菜单
+            - **防火墙与转发**：纯 `firewall4` (`nftables`) + 默认全部 ACCEPT + 原生 `FullCone NAT` + `Software Flow Offloading`（R66S 编译期剔除硬件卸载及选项）+ `packet_steering=2`（全部 CPU）+ Conntrack 4:1 `hashsize`（纯编译期固化，零开机脚本）
+            - **界面与代理**：彻底剔除 LuCI `系统 -> LED 配置` / `系统 -> 插件` 菜单，首页原生展示 CPU 使用率/CPU 温度/硬盘温度；内置 **Nikki + Zashboard** 单一面板
             - **默认管理口**：`http://${{ inputs.lan_ip || '192.168.1.1' }}`（初始无密码，首次登录请立即设置 root 密码）
           files: |
             firmware/*.img.gz
@@ -316,7 +316,7 @@ jobs:
             openwrt/staging_dir/toolchain-*
           key: ${{ steps.cache-toolchain.outputs.cache-primary-key }}
 
-      - name: Save compiler objects cache (ccache · Kernel 7.3.8 + packages)
+      - name: Save compiler objects cache (ccache · Kernel 7.4 + packages)
         if: always() && inputs.enable_ccache != false && steps.cache-ccache.outputs.cache-hit != 'true' && steps.cache-ready.outputs.ccache == 'true'
         uses: actions/cache/save@v6
         with:

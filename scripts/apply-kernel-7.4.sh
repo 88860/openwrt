@@ -4,9 +4,9 @@ set -euo pipefail
 # 在官方原生 openwrt/openwrt (main) 源码树根目录下执行
 # 前置条件：已完成 ./scripts/feeds update -a && ./scripts/feeds install -a
 # 功能：
-#   1. 完整叠加 Linux 7.3.8 内核树、子目标 config-7.3 与内核构建配套文件
+#   1. 完整叠加 Linux 7.4 内核树、子目标 config-7.4 与内核构建配套文件
 #      保留官方 openwrt/openwrt main 的全部用户态、feeds、工具链与 firewall4
-#   2. 集成官方 google/bbr v3 适配 Linux 7.3 的补丁，并在内核 Kconfig 层原生开启
+#   2. 集成官方 google/bbr v3 适配 Linux 7.4 的补丁，并在内核 Kconfig 层原生开启
 #      BBRv3 + FQ 默认队列 + PREEMPT_NONE + BPF_JIT_ALWAYS_ON + BUSY_POLL + PCIe ASPM Performance
 #   3. R66S (rockchip/armv8) 在内核 Kconfig 层真正剔除非 RK3568 SoC 驱动与 R66S 不存在的硬件子系统
 #   4. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，仅 nftables，不引入 iptables/fw3）
@@ -34,7 +34,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# 无重复符号地更新内核 config-7.3 的通用辅助函数（避免 Kconfig 重复定义警告）
+# 无重复符号地更新内核 config-7.4 的通用辅助函数（避免 Kconfig 重复定义警告）
 update_kconfig() {
   local cfg_file="$1"
   shift
@@ -77,82 +77,83 @@ cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
 PYEOF
 }
 
-echo "[kernel-7.3] Target architecture: ${TARGET_ARCH}"
+echo "[kernel-7.4] Target architecture: ${TARGET_ARCH}"
 
 # ---------------------------------------------------------------------------
-# 1. 仅叠加 Linux 7.3.8 内核树与子目标 config-7.3（来自 openwrt-migration/openwrt73）
+# 1. 仅叠加 Linux 7.4 内核树与子目标 config-7.4（来自 openwrt-migration/openwrt74）
 # ---------------------------------------------------------------------------
-echo "[kernel-7.3] Cloning openwrt-migration/openwrt73 (branch: ${TARGET_ARCH})..."
+echo "[kernel-7.4] Cloning openwrt-migration/openwrt74 (branch: ${TARGET_ARCH})..."
 git clone --depth 1 --single-branch --branch "${TARGET_ARCH}" \
-  https://github.com/openwrt-migration/openwrt73.git "${TMPDIR}/openwrt73"
+  https://github.com/openwrt-migration/openwrt74.git "${TMPDIR}/openwrt74"
 
-SRC73="${TMPDIR}/openwrt73"
+SRC74="${TMPDIR}/openwrt74"
 
-# 1a. Generic 7.3 内核补丁、配置与版本校验文件
-for item in backport-7.3 config-7.3 hack-7.3 kernel-7.3 pending-7.3; do
-  if [ -e "${SRC73}/target/linux/generic/${item}" ]; then
+# 1a. Generic 7.4 内核补丁、配置与版本校验文件
+for item in backport-7.4 config-7.4 hack-7.4 kernel-7.4 pending-7.4; do
+  if [ -e "${SRC74}/target/linux/generic/${item}" ]; then
     if [ -d "./target/linux/generic/${item}" ]; then
       find "./target/linux/generic/${item}" -mindepth 1 -delete
       rmdir "./target/linux/generic/${item}"
     fi
-    cp -a "${SRC73}/target/linux/generic/${item}" "./target/linux/generic/"
+    cp -a "${SRC74}/target/linux/generic/${item}" "./target/linux/generic/"
   fi
 done
 
-# 1b. Generic 7.3 构建系统配套文件（仅内核编译与 kmod 打包所需）
+# 1b. Generic 7.4 构建系统配套文件（仅内核编译与 kmod 打包所需）
 for mkfile in include/kernel.mk include/image.mk target/linux/generic/config-filter scripts/config-filter; do
-  if [ -f "${SRC73}/${mkfile}" ]; then
-    cp -f "${SRC73}/${mkfile}" "./${mkfile}"
+  if [ -f "${SRC74}/${mkfile}" ]; then
+    cp -f "${SRC74}/${mkfile}" "./${mkfile}"
   fi
 done
 
-if [ -d "${SRC73}/package/kernel/linux/modules" ]; then
-  cp -a "${SRC73}/package/kernel/linux/modules/." "./package/kernel/linux/modules/"
+if [ -d "${SRC74}/package/kernel/linux/modules" ]; then
+  cp -a "${SRC74}/package/kernel/linux/modules/." "./package/kernel/linux/modules/"
 fi
 
-# 1c. 目标架构（x86 或 rockchip）7.3 内核补丁、配置、子目标 config-7.3 与 Makefile
-for item in Makefile config-7.3 patches-7.3; do
-  if [ -e "${SRC73}/target/linux/${TARGET_ARCH}/${item}" ]; then
+# 1c. 目标架构（x86 或 rockchip）7.4 内核补丁、配置、子目标 config-7.4 与 Makefile
+for item in Makefile config-7.4 patches-7.4; do
+  if [ -e "${SRC74}/target/linux/${TARGET_ARCH}/${item}" ]; then
     if [ -d "./target/linux/${TARGET_ARCH}/${item}" ]; then
       find "./target/linux/${TARGET_ARCH}/${item}" -mindepth 1 -delete
       rmdir "./target/linux/${TARGET_ARCH}/${item}"
     fi
-    cp -a "${SRC73}/target/linux/${TARGET_ARCH}/${item}" "./target/linux/${TARGET_ARCH}/"
+    cp -a "${SRC74}/target/linux/${TARGET_ARCH}/${item}" "./target/linux/${TARGET_ARCH}/"
   fi
 done
 
-if [ "${TARGET_ARCH}" = "x86" ] && [ -f "${SRC73}/target/linux/x86/64/config-7.3" ]; then
-  cp -f "${SRC73}/target/linux/x86/64/config-7.3" "./target/linux/x86/64/config-7.3"
+if [ "${TARGET_ARCH}" = "x86" ] && [ -f "${SRC74}/target/linux/x86/64/config-7.4" ]; then
+  cp -f "${SRC74}/target/linux/x86/64/config-7.4" "./target/linux/x86/64/config-7.4"
 fi
-if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "${SRC73}/target/linux/rockchip/armv8/config-7.3" ]; then
-  cp -f "${SRC73}/target/linux/rockchip/armv8/config-7.3" "./target/linux/rockchip/armv8/config-7.3"
+if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "${SRC74}/target/linux/rockchip/armv8/config-7.4" ]; then
+  cp -f "${SRC74}/target/linux/rockchip/armv8/config-7.4" "./target/linux/rockchip/armv8/config-7.4"
 fi
 
-echo "[kernel-7.3] Installed kernel version metadata:"
-cat ./target/linux/generic/kernel-7.3
+echo "[kernel-7.4] Installed kernel version metadata:"
+cat ./target/linux/generic/kernel-7.4
 
 # ---------------------------------------------------------------------------
-# 2. 集成官方 BBRv3（Linux 7.3.8 零模糊验证补丁）并写入现代内核转发 Kconfig 特调
+# 2. 集成官方 BBRv3（Linux 7.4 零模糊验证补丁）并写入现代内核转发 Kconfig 特调
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-BBR_PATCH="${REPO_ROOT}/patches/990-tcp-bbrv3-linux-7.3.8.patch"
+BBR_PATCH="${REPO_ROOT}/patches/990-tcp-bbrv3-linux-7.4.patch"
 
 if [ ! -s "${BBR_PATCH}" ]; then
   echo "Error: local BBRv3 patch not found or empty: ${BBR_PATCH}" >&2
   exit 1
 fi
 
-echo "[kernel-7.3] Installing verified Linux 7.3.8 BBRv3 patch..."
-cp -f "${BBR_PATCH}" "./target/linux/generic/hack-7.3/990-tcp-bbrv3.patch"
+echo "[kernel-7.4] Installing verified Linux 7.4 BBRv3 patch..."
+cp -f "${BBR_PATCH}" "./target/linux/generic/hack-7.4/990-tcp-bbrv3.patch"
 
-# 通用 Linux 7.3.8 内核级转发优化：
+# 通用 Linux 7.4 内核级转发优化：
 # - PREEMPT_NONE（无抢占路由吞吐最优）
 # - 原生 BBRv3 + FQ 编译期默认启用
 # - BPF_JIT_ALWAYS_ON（加速 nftables/BPF 路径）
 # - NET_RX_BUSY_POLL + RPS/XPS/BQL
-update_kconfig "./target/linux/generic/config-7.3" \
+update_kconfig "./target/linux/generic/config-7.4" \
   "CONFIG_PREEMPT_NONE=y" \
+  "!CONFIG_PREEMPT_LAZY" \
   "CONFIG_TCP_CONG_ADVANCED=y" \
   "CONFIG_TCP_CONG_BBR=y" \
   "CONFIG_DEFAULT_BBR=y" \
@@ -170,35 +171,34 @@ update_kconfig "./target/linux/generic/config-7.3" \
   "CONFIG_XPS=y" \
   "CONFIG_BQL=y" \
   "!CONFIG_MTD_SPLIT_EROFS_ROOT"
-echo "[kernel-7.3] Applied Linux 7.3.8 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
+echo "[kernel-7.4] Applied Linux 7.4 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
 
 # ---------------------------------------------------------------------------
 # 3. 平台专属内核 Kconfig 级特调与 R66S 硬件深度剔除
 # ---------------------------------------------------------------------------
-if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.3" ]; then
+if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.4" ]; then
   # 关闭 PCIe ASPM 节能休眠，消除 2.5G/10G PCIe 网卡 L0s/L1 唤醒延迟抖动
-  update_kconfig "./target/linux/x86/64/config-7.3" \
+  update_kconfig "./target/linux/x86/64/config-7.4" \
     "CONFIG_PCIEASPM_PERFORMANCE=y" \
     "!CONFIG_PCIEASPM_DEFAULT" \
     "!CONFIG_AGP" \
     "!CONFIG_AGP_INTEL" \
     "!CONFIG_CDROM" \
     "!CONFIG_DRM_ACCEL" \
-    "!CONFIG_PNP_DEBUG_MESSAGES" \
-    "!CONFIG_XEN_DEBUG_FS"
-  # Linux 7.3.8 中 AMD_XGBE 新增 imply NET_SELFTESTS（依赖 selftests.ko），
+    "!CONFIG_PNP_DEBUG_MESSAGES"
+  # Linux 7.4 中 AMD_XGBE 新增 imply NET_SELFTESTS（依赖 selftests.ko），
   # 为官方 target/linux/x86/modules.mk 中的 kmod-amd-xgbe 补齐 +kmod-net-selftests 依赖
   if [ -f "./target/linux/x86/modules.mk" ] && ! grep -q '+kmod-net-selftests' "./target/linux/x86/modules.mk"; then
     sed -i 's/\(DEPENDS:=@PCI_SUPPORT @TARGET_x86_64 +kmod-ptp +kmod-libphy +kmod-mdio-devres\)$/\1 +kmod-net-selftests/' "./target/linux/x86/modules.mk"
-    echo "[kernel-7.3] Added +kmod-net-selftests dependency to x86 kmod-amd-xgbe (Linux 7.3.8)"
+    echo "[kernel-7.4] Added +kmod-net-selftests dependency to x86 kmod-amd-xgbe (Linux 7.4)"
   fi
-  echo "[kernel-7.3] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
+  echo "[kernel-7.4] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
 fi
 
-if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/config-7.3" ]; then
+if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/config-7.4" ]; then
   # 电犀牛 R66S (RK3568 + 双 RTL8125B PCIe 2.5G + 双 USB 3.0 + Micro-SDXC)
   # 在内核镜像层面真正剔除非 RK3568 SoC 驱动与 R66S 根本不存在的硬件子系统，并关闭 PCIe ASPM 节能
-  update_kconfig "./target/linux/rockchip/armv8/config-7.3" \
+  update_kconfig "./target/linux/rockchip/armv8/config-7.4" \
     "CONFIG_PCIEASPM_PERFORMANCE=y" \
     "!CONFIG_PCIEASPM_DEFAULT" \
     "!CONFIG_CLK_RK3328" \
@@ -328,17 +328,17 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_PWM"
   R66S_DTS_PATCH="${REPO_ROOT}/patches/991-arm64-dts-rockchip-r66s-disable-unused-multimedia.patch"
   if [ -s "${R66S_DTS_PATCH}" ]; then
-    mkdir -p ./target/linux/rockchip/patches-7.3
-    cp -f "${R66S_DTS_PATCH}" ./target/linux/rockchip/patches-7.3/
-    echo "[kernel-7.3] Installed R66S unused multimedia/GPU/IOMMU DT disable patch"
+    mkdir -p ./target/linux/rockchip/patches-7.4
+    cp -f "${R66S_DTS_PATCH}" ./target/linux/rockchip/patches-7.4/
+    echo "[kernel-7.4] Installed R66S unused multimedia/GPU/IOMMU DT disable patch"
   fi
-  echo "[kernel-7.3] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
+  echo "[kernel-7.4] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 
 # ---------------------------------------------------------------------------
 # 4. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，跳过 iptables/fw3）
 # ---------------------------------------------------------------------------
-echo "[kernel-7.3] Cloning mufeng05/openwrt-sonic-fullcone..."
+echo "[kernel-7.4] Cloning mufeng05/openwrt-sonic-fullcone..."
 git clone --depth 1 --single-branch \
   https://github.com/mufeng05/openwrt-sonic-fullcone.git "${TMPDIR}/sonic-fullcone"
 
@@ -349,7 +349,7 @@ for patch in \
   984-add-sonic-fullcone-support.patch \
   986-add-sonic-fullcone-to-nft.patch \
   987-sonic-fullcone-fix-races-and-drops.patch; do
-  cp -f "${SONIC}/kernel/${patch}" "./target/linux/generic/hack-7.3/"
+  cp -f "${SONIC}/kernel/${patch}" "./target/linux/generic/hack-7.4/"
 done
 echo "[fullcone] Applied kernel nftables FullCone patches (984, 986, 987)"
 
@@ -374,17 +374,31 @@ cp -f "${SONIC}/patches/nftables/003-nftables-handle-fullcone-in-json-parser-and
   ./package/network/utils/nftables/patches/
 echo "[fullcone] Applied nftables FullCone patches"
 
-# 4d. firewall4 补丁
+# 4d. firewall4 补丁（FullCone NAT；R66S 硬件无 PPE/网卡流表卸载，编译期彻底剔除硬件流量卸载）
 mkdir -p ./package/network/config/firewall4/patches
 cp -f "${SONIC}/firewall/firewall4/001-sonic-fullcone.patch" \
   ./package/network/config/firewall4/patches/
-echo "[fullcone] Applied firewall4 FullCone patch"
+if [ "${TARGET_ARCH}" = "rockchip" ]; then
+  cp -f "${REPO_ROOT}/patches/002-firewall4-disable-hw-flow-offloading.patch" \
+    ./package/network/config/firewall4/patches/
+  echo "[fullcone] Applied firewall4 FullCone patch & removed hardware flow offloading (R66S)"
+else
+  echo "[fullcone] Applied firewall4 FullCone patch (x86_64 retains hardware flow offloading)"
+fi
+cp -f "${REPO_ROOT}/patches/003-firewall4-custom-defaults.patch" \
+  ./package/network/config/firewall4/patches/
+echo "[firewall4] Baked ACCEPT / FullCone / Software Flow Offloading defaults at compile time"
 
-# 4e. LuCI 防火墙界面与简体中文翻译
+# 4e. LuCI 防火墙界面与简体中文翻译（FullCone NAT；R66S 编译期同步剔除硬件流量卸载选项）
 if [ -d "./feeds/luci/applications/luci-app-firewall" ]; then
   mkdir -p ./feeds/luci/applications/luci-app-firewall/patches
   cp -f "${SONIC}/patches/luci-app-firewall/"*.patch \
     ./feeds/luci/applications/luci-app-firewall/patches/
+  if [ "${TARGET_ARCH}" = "rockchip" ]; then
+    cp -f "${REPO_ROOT}/patches/002-luci-app-firewall-remove-hw-flow-offloading.patch" \
+      ./feeds/luci/applications/luci-app-firewall/patches/
+    echo "[fullcone] Removed hardware flow offloading UI option from luci-app-firewall (R66S)"
+  fi
 
   ZH_PO="./feeds/luci/applications/luci-app-firewall/po/zh_Hans/firewall.po"
   if [ -f "${ZH_PO}" ] && [ -f "${SONIC}/translations/zh_Hans.po" ]; then
@@ -399,4 +413,4 @@ else
   exit 1
 fi
 
-echo "[kernel-7.3] All Linux 7.3.8 + BBRv3 + nftables FullCone + hardware pruning completed cleanly."
+echo "[kernel-7.4] All Linux 7.4 + BBRv3 + nftables FullCone + hardware pruning completed cleanly."

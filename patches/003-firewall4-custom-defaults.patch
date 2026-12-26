@@ -1,0 +1,34 @@
+From: openwrt-custom
+Subject: [PATCH] firewall4: bake FullCone, Software Flow Offloading, and ACCEPT defaults at build time
+
+---
+--- a/root/etc/config/firewall
++++ b/root/etc/config/firewall
+@@ -1,8 +1,10 @@
+ config defaults
+ 	option syn_flood	1
+-	option input		REJECT
++	option input		ACCEPT
+ 	option output		ACCEPT
+-	option forward		REJECT
++	option forward		ACCEPT
++	option flow_offloading	1
++	option fullcone		1
+ 
+ config zone
+ 	option name		lan
+@@ -15,11 +17,12 @@
+ 	option name		wan
+ 	list   network		'wan'
+ 	list   network		'wan6'
+-	option input		REJECT
++	option input		ACCEPT
+ 	option output		ACCEPT
+-	option forward		DROP
++	option forward		ACCEPT
+ 	option masq		1
+ 	option mtu_fix		1
++	option fullcone		1
+ 
+ config forwarding
+ 	option src		lan

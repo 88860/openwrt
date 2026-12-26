@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # 在 ./scripts/feeds install -a 之后、make defconfig 之前执行
-# 绝对原生原则：零新增自定义守护进程/init 服务，仅使用 OpenWrt 原生 uci-defaults / sysctl.d / hotplug.d / modules.d
-# 1. 自定义默认 LAN IP 与主机名
+# 纯编译期固化原则：所有系统/网络/防火墙/LuCI/面板/内核参数均在编译期直接写入源码与静态配置文件，
+# 固件内零自定义 uci-defaults、零自定义 rc.local、零自定义 hotplug.d、零自定义 /etc/init.d/ 开机脚本。
+# 1. 编译期固化默认 LAN IP、主机名、时区、数据包引导(全部 CPU)、双栈网络/DNS、LuCI 中文与 irqbalance
 # 2. 彻底剔除 LuCI「系统 -> LED 配置」与「系统 -> 插件」菜单（leds / plugins）
-# 3. 写入 Linux 7.3.8 现代大小包转发 + 双栈防溢出 + 7×24 长期稳态 sysctl
-# 4. 写入物理网卡热插拔稳态调优（安全封顶 Ring Buffer <= 1024 + 关闭 2.5G EEE 节能）
-# 5. 通过 OpenWrt 原生 /etc/modules.d/ 传参设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
-# 6. 写入全链路 IPv4/IPv6 双栈与双栈 DNS、firewall4 Flow Offloading + FullCone NAT 默认配置
-# 7. 双平台多核调度特调（x86_64: irqbalance + RPS；R66S: 双 2.5G 精确 SMP 硬中断绑核 + RPS/XPS）
+# 2b. 改造 ddns-scripts 主包内嵌 5 家主流服务商
+# 2c. 首页原生系统概览扩展（rpcd-mod-ucode，零常驻进程）：CPU 使用率 / CPU 温度 / 硬盘温度
+# 2d. Nikki 仅保留 Zashboard 单一面板并在编译期预置离线面板文件
+# 3. 编译期直接写入静态 /etc/sysctl.conf 与 /etc/modules.d/nf-conntrack（零开机脚本）
 
 LAN_IP="${OPENWRT_LAN_IP:-192.168.1.1}"
 HOSTNAME="${OPENWRT_HOSTNAME:-OpenWrt}"
@@ -29,13 +29,87 @@ fi
 
 echo "[diy-part2] Target: ${TARGET_PROFILE}, LAN IP: ${LAN_IP}, Hostname: ${HOSTNAME}, Conntrack: ${CONNTRACK_MAX}/${CONNTRACK_HASH}"
 
-# 1. 设置默认 LAN IP 与主机名
-if [ "${LAN_IP}" != "192.168.1.1" ] && [ -f package/base-files/files/bin/config_generate ]; then
-  sed -i "s/192\.168\.1\.1/${LAN_IP}/g" package/base-files/files/bin/config_generate
+# 1. 编译期直接固化系统、网络、双栈 DNS、LuCI 语言与 irqbalance 默认配置（零开机脚本）
+CFG_GEN="package/base-files/files/bin/config_generate"
+if [ -f "${CFG_GEN}" ]; then
+  if [ "${LAN_IP}" != "192.168.1.1" ]; then
+    sed -i "s/192\.168\.1\.1/${LAN_IP}/g" "${CFG_GEN}"
+  fi
+  if [ "${HOSTNAME}" != "OpenWrt" ]; then
+    sed -i "s/hostname='OpenWrt'/hostname='${HOSTNAME}'/g" "${CFG_GEN}"
+  fi
+  python3 - "${CFG_GEN}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+
+# 1a) 时区固化为 Asia/Shanghai (CST-8)
+text = text.replace("set system.@system[-1].timezone='GMT0'", "set system.@system[-1].timezone='CST-8'", 1)
+text = text.replace("set system.@system[-1].zonename='UTC'", "set system.@system[-1].zonename='Asia/Shanghai'", 1)
+
+# 1b) 数据包引导默认开启全部 CPU (packet_steering='2')
+old_globals = "\t\tset network.globals.dhcp_default_duid='auto'\n"
+new_globals = "\t\tset network.globals.dhcp_default_duid='auto'\n\t\tset network.globals.packet_steering='2'\n"
+if "packet_steering='2'" not in text:
+    if old_globals not in text:
+        raise SystemExit("Failed to find network.globals anchor in config_generate")
+    text = text.replace(old_globals, new_globals, 1)
+
+# 1c) LAN 默认分配 /64 公网前缀
+text = text.replace("uci set network.$1.ip6assign='60'", "uci set network.$1.ip6assign='64'", 1)
+
+# 1d) WAN6 默认自动申请地址与前缀 (reqaddress=try, reqprefix=auto)
+old_wan6 = "\t\t\t\t\tset network.${1}6.proto='dhcpv6'\n"
+new_wan6 = (
+    "\t\t\t\t\tset network.${1}6.proto='dhcpv6'\n"
+    "\t\t\t\t\tset network.${1}6.reqaddress='try'\n"
+    "\t\t\t\t\tset network.${1}6.reqprefix='auto'\n"
+)
+if "reqaddress='try'" not in text and old_wan6 in text:
+    text = text.replace(old_wan6, new_wan6)
+
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Baked timezone, packet_steering=2 (all CPUs), ip6assign=64 & wan6 into config_generate")
+PYEOF
 fi
 
-if [ "${HOSTNAME}" != "OpenWrt" ] && [ -f package/base-files/files/bin/config_generate ]; then
-  sed -i "s/hostname='OpenWrt'/hostname='${HOSTNAME}'/g" package/base-files/files/bin/config_generate
+DHCP_CONF="package/network/services/dnsmasq/files/dhcp.conf"
+if [ -f "${DHCP_CONF}" ]; then
+  python3 - "${DHCP_CONF}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+text = text.replace("option cachesize\t1000", "option cachesize\t4096", 1)
+old_lan = "\toption dhcpv6\tserver\n"
+new_lan = (
+    "\toption dhcpv6\tserver\n"
+    "\toption ra_default\t0\n"
+    "\toption ra_lifetime\t1800\n"
+    "\toption dns_service\t1\n"
+)
+if "option ra_default" not in text:
+    if old_lan not in text:
+        raise SystemExit("Failed to find dhcp lan anchor in dhcp.conf")
+    text = text.replace(old_lan, new_lan, 1)
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Baked dual-stack DNS & RA/DHCPv6 defaults into dhcp.conf")
+PYEOF
+fi
+
+LUCI_CFG="feeds/luci/modules/luci-base/root/etc/config/luci"
+if [ -f "${LUCI_CFG}" ]; then
+  sed -i "s/option lang 'auto'/option lang 'zh_cn'/" "${LUCI_CFG}"
+  echo "[diy-part2] Baked default LuCI language zh_cn into /etc/config/luci"
+fi
+
+IRQBAL_CFG="feeds/packages/utils/irqbalance/files/irqbalance.config"
+if [ "${TARGET_PROFILE}" != "r66s" ] && [ -f "${IRQBAL_CFG}" ]; then
+  sed -i "s/option enabled '0'/option enabled '1'/" "${IRQBAL_CFG}"
+  echo "[diy-part2] Baked irqbalance enabled=1 for x86_64"
 fi
 
 # 2. 彻底剔除 LuCI「系统 -> LED 配置」与「系统 -> 插件」菜单及前端视图
@@ -267,11 +341,375 @@ PYEOF
   rm -f tmp/.packageinfo
 fi
 
+# 2c. LuCI 首页系统状态扩展（原生 rpcd-mod-ucode，零常驻守护进程）：
+#     新增 CPU 使用率、CPU 温度与硬盘温度（NVMe/SATA hwmon + smartctl 非唤醒回退）及中英双语翻译
+mkdir -p files/usr/share/rpcd/ucode
+cat << 'SYSMETRICSEOF' > files/usr/share/rpcd/ucode/luci.sysmetrics
+'use strict';
+
+import { readfile, lsdir, realpath, access, popen } from 'fs';
+
+function parse_millideg(path) {
+	let s = readfile(path);
+	if (!s) return null;
+	let v = int(trim(s));
+	if (v > 0 && v < 150000)
+		return v / 1000.0;
+	return null;
+}
+
+function read_cpu_stat() {
+	let raw = readfile('/proc/stat');
+	if (!raw) return null;
+	let first = split(raw, '\n')[0];
+	if (!first) return null;
+	let m = match(first, /^cpu\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)/);
+	if (!m) return null;
+	let user = int(m[1]), nice = int(m[2]), sys = int(m[3]),
+	    idle = int(m[4]), iowait = int(m[5]), irq = int(m[6]),
+	    softirq = int(m[7]), steal = int(m[8]);
+	return {
+		total: user + nice + sys + idle + iowait + irq + softirq + steal,
+		idle: idle + iowait
+	};
+}
+
+function read_cpu_temp() {
+	let hw_dirs = lsdir('/sys/class/hwmon') || [];
+	let hw_prio = [ 'coretemp', 'k10temp', 'zenpower', 'cpu_thermal', 'soc_thermal', 'acpitz' ];
+	let hw_found = {};
+
+	for (let d in hw_dirs) {
+		let base = `/sys/class/hwmon/${d}`;
+		let name = trim(readfile(`${base}/name`) || '');
+		if (!(name in hw_prio) || (name in hw_found))
+			continue;
+
+		let temp = null;
+		if (name == 'coretemp' || name == 'k10temp' || name == 'zenpower') {
+			let entries = lsdir(base) || [];
+			for (let e in entries) {
+				let lm = match(e, /^temp([0-9]+)_label$/);
+				if (!lm) continue;
+				let lbl = trim(readfile(`${base}/${e}`) || '');
+				if (lbl == 'Package id 0' || lbl == 'Tctl' || lbl == 'Tdie') {
+					temp = parse_millideg(`${base}/temp${lm[1]}_input`);
+					if (temp != null) break;
+				}
+			}
+		}
+		if (temp == null)
+			temp = parse_millideg(`${base}/temp1_input`);
+		if (temp != null)
+			hw_found[name] = temp;
+	}
+	for (let prio in hw_prio) {
+		if (prio in hw_found)
+			return hw_found[prio];
+	}
+
+	let tz_dirs = lsdir('/sys/class/thermal') || [];
+	let tz_prio = [ 'x86_pkg_temp', 'soc-thermal', 'cpu-thermal', 'cpu_thermal', 'soc_thermal', 'acpitz' ];
+	let tz_found = {};
+	let tz_fallback = null;
+
+	for (let d in tz_dirs) {
+		if (!match(d, /^thermal_zone[0-9]+$/))
+			continue;
+		let base = `/sys/class/thermal/${d}`;
+		let ttype = trim(readfile(`${base}/type`) || '');
+		let temp = parse_millideg(`${base}/temp`);
+		if (temp == null)
+			continue;
+		if (tz_fallback == null)
+			tz_fallback = temp;
+		if ((ttype in tz_prio) && !(ttype in tz_found))
+			tz_found[ttype] = temp;
+	}
+	for (let prio in tz_prio) {
+		if (prio in tz_found)
+			return tz_found[prio];
+	}
+	return tz_fallback;
+}
+
+function read_smartctl_temp(dev) {
+	if (!access('/usr/sbin/smartctl', 'x'))
+		return null;
+	for (let flag in [ '', '-d sat ' ]) {
+		let fd = popen(`/usr/sbin/smartctl -n standby ${flag}-A /dev/${dev} 2>/dev/null`);
+		if (!fd) continue;
+		let out = fd.read('all') || '';
+		fd.close();
+		let m = match(out, /(?:^|\n)\s*(?:194|190)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+([0-9]+)/);
+		if (!m)
+			m = match(out, /(?:^|\n)Temperature:\s+([0-9]+)\s+Celsius/);
+		if (m) {
+			let v = int(m[1]);
+			if (v > 0 && v < 120)
+				return v + 0.0;
+		}
+	}
+	return null;
+}
+
+function read_disk_temps() {
+	let seen = {};
+	let disks = [];
+	let hw_dirs = lsdir('/sys/class/hwmon') || [];
+
+	for (let d in hw_dirs) {
+		let base = `/sys/class/hwmon/${d}`;
+		let name = trim(readfile(`${base}/name`) || '');
+		if (name != 'nvme' && name != 'drivetemp')
+			continue;
+		let temp = parse_millideg(`${base}/temp1_input`);
+		if (temp == null)
+			continue;
+
+		let devname = null;
+		if (name == 'nvme') {
+			let devs = lsdir(`${base}/device`) || [];
+			for (let e in devs) {
+				if (match(e, /^nvme[0-9]+n[0-9]+$/)) {
+					devname = e;
+					break;
+				}
+			}
+			if (!devname) {
+				let rp = realpath(`${base}/device`);
+				if (rp) {
+					let parts = split(rp, '/');
+					devname = parts[length(parts) - 1];
+				}
+			}
+		} else {
+			let blks = lsdir(`${base}/device/block`) || [];
+			if (length(blks) > 0)
+				devname = blks[0];
+		}
+		devname = devname || name;
+		if (!(devname in seen)) {
+			seen[devname] = true;
+			push(disks, { name: devname, temp: temp });
+		}
+	}
+
+	let blk_dirs = lsdir('/sys/block') || [];
+	for (let b in blk_dirs) {
+		if (!match(b, /^sd[a-z]+$/) || (b in seen))
+			continue;
+		let temp = read_smartctl_temp(b);
+		if (temp != null) {
+			seen[b] = true;
+			push(disks, { name: b, temp: temp });
+		}
+	}
+
+	sort(disks, (a, b) => (a.name < b.name) ? -1 : (a.name > b.name ? 1 : 0));
+	return disks;
+}
+
+const methods = {
+	get: {
+		call: function() {
+			let cpu = read_cpu_stat();
+			return {
+				cpu_total: cpu ? cpu.total : null,
+				cpu_idle: cpu ? cpu.idle : null,
+				cpu_temp: read_cpu_temp(),
+				disks: read_disk_temps()
+			};
+		}
+	}
+};
+
+return { 'luci.sysmetrics': methods };
+SYSMETRICSEOF
+
+STATUS_ACL="feeds/luci/modules/luci-mod-status/root/usr/share/rpcd/acl.d/luci-mod-status-index.json"
+if [ -f "${STATUS_ACL}" ]; then
+  python3 - "${STATUS_ACL}" << 'PYEOF'
+import json, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+data = json.loads(p.read_text(encoding="utf-8"))
+ubus = data.setdefault("luci-mod-status-index", {}).setdefault("read", {}).setdefault("ubus", {})
+ubus["luci.sysmetrics"] = ["get"]
+p.write_text(json.dumps(data, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8")
+print("[diy-part2] Added luci.sysmetrics ACL to luci-mod-status-index.json")
+PYEOF
+fi
+
+SYSTEM_JS="feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js"
+if [ -f "${SYSTEM_JS}" ]; then
+  python3 - "${SYSTEM_JS}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+
+if "callSysMetrics" not in text:
+    decl_anchor = "var callSystemInfo = rpc.declare({\n\tobject: 'system',\n\tmethod: 'info'\n});\n"
+    decl_add = decl_anchor + """
+var callSysMetrics = rpc.declare({
+	object: 'luci.sysmetrics',
+	method: 'get'
+});
+
+var prevCpu = null;
+var lastCpuUsage = null;
+"""
+    if decl_anchor not in text:
+        raise SystemExit("Failed to find callSystemInfo anchor in 10_system.js")
+    text = text.replace(decl_anchor, decl_add, 1)
+
+    load_old = """\tload: function() {
+\t\treturn Promise.all([
+\t\t\tL.resolveDefault(callSystemBoard(), {}),
+\t\t\tL.resolveDefault(callSystemInfo(), {}),
+\t\t\tL.resolveDefault(callLuciVersion(), { revision: _('unknown version'), branch: 'LuCI' }),
+\t\t\tL.resolveDefault(callGetUnixtime(), 0),
+\t\t\tuci.load('system')
+\t\t]);
+\t},"""
+    load_new = """\tload: function() {
+\t\tvar metricsPromise = L.resolveDefault(callSysMetrics(), {}).then(function(m) {
+\t\t\tif (prevCpu == null && m && typeof m.cpu_total === 'number' && typeof m.cpu_idle === 'number') {
+\t\t\t\tprevCpu = { total: m.cpu_total, idle: m.cpu_idle };
+\t\t\t\treturn new Promise(function(resolve) {
+\t\t\t\t\twindow.setTimeout(function() {
+\t\t\t\t\t\tL.resolveDefault(callSysMetrics(), m).then(resolve);
+\t\t\t\t\t}, 250);
+\t\t\t\t});
+\t\t\t}
+\t\t\treturn m;
+\t\t});
+
+\t\treturn Promise.all([
+\t\t\tL.resolveDefault(callSystemBoard(), {}),
+\t\t\tL.resolveDefault(callSystemInfo(), {}),
+\t\t\tL.resolveDefault(callLuciVersion(), { revision: _('unknown version'), branch: 'LuCI' }),
+\t\t\tL.resolveDefault(callGetUnixtime(), 0),
+\t\t\tuci.load('system'),
+\t\t\tmetricsPromise
+\t\t]);
+\t},"""
+    if load_old not in text:
+        raise SystemExit("Failed to find load() block in 10_system.js")
+    text = text.replace(load_old, load_new, 1)
+
+    render_old = "\t\t    unixtime    = data[3];\n"
+    render_new = "\t\t    unixtime    = data[3],\n\t\t    sysmetrics  = data[5] || {};\n"
+    if render_old not in text:
+        raise SystemExit("Failed to find unixtime binding in 10_system.js")
+    text = text.replace(render_old, render_new, 1)
+
+    fields_old = """\t\tvar fields = ["""
+    fields_prefix = """\t\tvar cpuUsageStr = null;
+\t\tif (typeof sysmetrics.cpu_total === 'number' && typeof sysmetrics.cpu_idle === 'number') {
+\t\t\tif (prevCpu != null) {
+\t\t\t\tvar dTotal = sysmetrics.cpu_total - prevCpu.total;
+\t\t\t\tvar dIdle  = sysmetrics.cpu_idle - prevCpu.idle;
+\t\t\t\tif (dTotal > 0) {
+\t\t\t\t\tvar pct = Math.max(0, Math.min(100, ((dTotal - dIdle) / dTotal) * 100));
+\t\t\t\t\tlastCpuUsage = '%.1f%%'.format(pct);
+\t\t\t\t}
+\t\t\t}
+\t\t\tprevCpu = { total: sysmetrics.cpu_total, idle: sysmetrics.cpu_idle };
+\t\t\tcpuUsageStr = lastCpuUsage;
+\t\t}
+
+\t\tvar cpuTempStr = (typeof sysmetrics.cpu_temp === 'number')
+\t\t\t? '%.1f °C'.format(sysmetrics.cpu_temp)
+\t\t\t: '-';
+
+\t\tvar diskTempStr = (Array.isArray(sysmetrics.disks) && sysmetrics.disks.length > 0)
+\t\t\t? sysmetrics.disks.map(function(d) {
+\t\t\t\treturn '%s: %.1f °C'.format(d.name, d.temp);
+\t\t\t}).join(', ')
+\t\t\t: '-';
+
+\t\tvar fields = ["""
+    if fields_old not in text:
+        raise SystemExit("Failed to find fields array in 10_system.js")
+    text = text.replace(fields_old, fields_prefix, 1)
+
+    load_avg_old = """\t\t\t\tsysteminfo.load[2] / 65535.0
+\t\t\t) : null
+\t\t];"""
+    load_avg_new = """\t\t\t\tsysteminfo.load[2] / 65535.0
+\t\t\t) : null,
+\t\t\t_('CPU Usage'),        cpuUsageStr,
+\t\t\t_('CPU Temperature'),  cpuTempStr,
+\t\t\t_('Disk Temperature'), diskTempStr
+\t\t];"""
+    if load_avg_old not in text:
+        raise SystemExit("Failed to find Load Average closing in 10_system.js")
+    text = text.replace(load_avg_old, load_avg_new, 1)
+
+    p.write_text(text, encoding="utf-8")
+    print("[diy-part2] Patched 10_system.js with CPU usage, CPU temperature & disk temperature")
+PYEOF
+fi
+
+BASE_ZH_PO="feeds/luci/modules/luci-base/po/zh_Hans/base.po"
+if [ -f "${BASE_ZH_PO}" ]; then
+  sed '/^# BEGIN custom-sysmetrics$/,/^# END custom-sysmetrics$/d' "${BASE_ZH_PO}" > "${BASE_ZH_PO}.tmp"
+  mv "${BASE_ZH_PO}.tmp" "${BASE_ZH_PO}"
+  cat << 'POEOF' >> "${BASE_ZH_PO}"
+# BEGIN custom-sysmetrics
+msgid "CPU Usage"
+msgstr "CPU 使用率"
+
+msgid "CPU Temperature"
+msgstr "CPU 温度"
+
+msgid "Disk Temperature"
+msgstr "硬盘温度"
+# END custom-sysmetrics
+POEOF
+  echo "[diy-part2] Added zh_Hans translations for CPU usage / CPU temp / Disk temp"
+fi
+
+# 2d. Nikki 仅保留 Zashboard 单一面板，并在编译期预置 Zashboard 静态文件至 /etc/nikki/run/ui
+NIKKI_MIXIN_JS="feeds/nikki/luci-app-nikki/htdocs/luci-static/resources/view/nikki/mixin.js"
+if [ -f "${NIKKI_MIXIN_JS}" ]; then
+  python3 - "${NIKKI_MIXIN_JS}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+out = [
+    ln for ln in lines
+    if not any(panel in ln for panel in ("metacubexd", "Yacd-meta", "Razord-meta"))
+]
+if len(out) == len(lines):
+    raise SystemExit("Failed to prune extra dashboard options from nikki mixin.js")
+p.write_text("".join(out), encoding="utf-8")
+print("[diy-part2] Pruned extra Nikki dashboards; only Zashboard remains")
+PYEOF
+fi
+
+if [ -d "feeds/nikki/nikki" ]; then
+  ZASH_TMP="$(mktemp -d)"
+  curl -fsSL "https://github.com/Zephyruso/zashboard/archive/refs/heads/gh-pages.zip" -o "${ZASH_TMP}/zashboard.zip"
+  unzip -q "${ZASH_TMP}/zashboard.zip" -d "${ZASH_TMP}/out"
+  mkdir -p files/etc/nikki/run/ui
+  rm -rf files/etc/nikki/run/ui/*
+  cp -a "${ZASH_TMP}/out/zashboard-gh-pages/." files/etc/nikki/run/ui/
+  rm -rf "${ZASH_TMP}"
+  echo "[diy-part2] Pre-bundled Zashboard panel into files/etc/nikki/run/ui at compile time"
+fi
+
 # 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
 #    覆盖拨号主路由 / 旁路由 / 代理客户端（VLESS TCP + Hysteria2 QUIC/UDP）全场景
 mkdir -p files/etc
 cat << EOF > files/etc/sysctl.conf
-# BBRv3 + FQ 精确 Pacing + ECN 协商（充分发挥 Linux 7.3.8 BBRv3 拥塞响应）
+# BBRv3 + FQ 精确 Pacing + ECN 协商（充分发挥 Linux 7.4 BBRv3 拥塞响应）
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 net.ipv4.tcp_ecn = 1
@@ -340,170 +778,8 @@ kernel.panic = 10
 kernel.panic_on_oops = 1
 EOF
 
-# 4. 物理网卡热插拔稳态调优：安全封顶 Ring Buffer (<=1024 防 DMA 耗尽/TX hang) + 关闭 2.5G EEE 节能
-mkdir -p files/etc/hotplug.d/net
-cat << 'EOF' > files/etc/hotplug.d/net/99-nic-tuning
-#!/bin/sh
-
-[ "${ACTION}" = "add" ] || [ "${ACTION}" = "up" ] || exit 0
-case "${INTERFACE}" in
-  eth[0-9]*) ;;
-  *) exit 0 ;;
-esac
-
-command -v ethtool >/dev/null 2>&1 || exit 0
-
-# 读取网卡允许的最大 Ring Buffer，并安全封顶在 1024（兼顾 2.5G 小包突发与长期 DMA 内存稳定性）
-MAX_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^RX:/{print $2; exit}')"
-MAX_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Pre-set maximums:/{f=1;next} /Current hardware settings:/{f=0} f && /^TX:/{print $2; exit}')"
-CUR_RX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Current hardware settings:/{f=1;next} f && /^RX:/{print $2; exit}')"
-CUR_TX="$(ethtool -g "${INTERFACE}" 2>/dev/null | awk '/Current hardware settings:/{f=1;next} f && /^TX:/{print $2; exit}')"
-if [ -n "${MAX_RX}" ] && [ "${MAX_RX}" -gt 0 ] 2>/dev/null && [ -n "${MAX_TX}" ] && [ "${MAX_TX}" -gt 0 ] 2>/dev/null; then
-  TARGET_RX="${MAX_RX}"
-  TARGET_TX="${MAX_TX}"
-  [ "${TARGET_RX}" -gt 1024 ] && TARGET_RX=1024
-  [ "${TARGET_TX}" -gt 1024 ] && TARGET_TX=1024
-  if [ "${CUR_RX}" != "${TARGET_RX}" ] || [ "${CUR_TX}" != "${TARGET_TX}" ]; then
-    ethtool -G "${INTERFACE}" rx "${TARGET_RX}" tx "${TARGET_TX}" 2>/dev/null || true
-  fi
-fi
-
-# 关闭 EEE (Energy Efficient Ethernet)，消除 2.5G RTL8125B / i225 / i226 低载小包唤醒抖动与偶发断流
-ethtool --set-eee "${INTERFACE}" eee off 2>/dev/null || true
+# 3b. 编译期静态写入 /etc/modules.d/nf-conntrack 4:1 hashsize 参数（零开机脚本）
+mkdir -p files/etc/modules.d
+cat << EOF > files/etc/modules.d/nf-conntrack
+nf_conntrack hashsize=${CONNTRACK_HASH}
 EOF
-
-# 5. 首次启动默认 UCI 与原生 modules.d 配置（一次性执行后由 OpenWrt 自动清理，零自定义常驻服务）
-mkdir -p files/etc/uci-defaults
-cat << EOF > files/etc/uci-defaults/99-custom-defaults
-#!/bin/sh
-
-# 时区 Asia/Shanghai + 固定 128KB 内存环形日志（保护 TF 卡寿命、防止长期开机日志撑爆内存）
-uci set system.@system[0].timezone='CST-8'
-uci set system.@system[0].zonename='Asia/Shanghai'
-uci set system.@system[0].log_size='128'
-uci commit system
-
-# 默认主题保持官方 bootstrap，界面保留中英双语且默认简体中文
-if uci -q get luci.main >/dev/null 2>&1; then
-  uci set luci.main.lang='zh_cn'
-  uci commit luci
-fi
-
-# 使用 OpenWrt 原生 /etc/modules.d/ 传参机制设置 nf_conntrack 4:1 hashsize（零自定义 init 服务）
-if [ -f /etc/modules.d/nf-conntrack ]; then
-  sed -i 's/^nf_conntrack.*/nf_conntrack hashsize=${CONNTRACK_HASH}/' /etc/modules.d/nf-conntrack
-fi
-if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
-  echo ${CONNTRACK_HASH} > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
-fi
-
-# 全链路双栈网络配置：LAN 分配 /64 公网前缀，WAN6 自动申请地址与前缀，开启 Packet Steering
-uci set network.globals.packet_steering='1'
-uci set network.lan.ip6assign='64'
-# 关闭 br-lan STP，消除内核 failed to start userspace STP 日志并加快网桥启动
-idx=0
-while uci -q get "network.@device[\$idx]" >/dev/null 2>&1; do
-  if [ "\$(uci -q get "network.@device[\$idx].name")" = "br-lan" ]; then
-    uci set "network.@device[\$idx].stp=0"
-  fi
-  idx=\$((idx + 1))
-done
-if uci -q get network.wan6 >/dev/null 2>&1; then
-  uci set network.wan6.reqaddress='try'
-  uci set network.wan6.reqprefix='auto'
-fi
-uci commit network
-
-# 全链路双栈 DNS 与 RA/DHCPv6 服务（dnsmasq-full + odhcpd-ipv6only）
-if uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
-  uci set dhcp.@dnsmasq[0].filter_aaaa='0'
-  uci set dhcp.@dnsmasq[0].localservice='1'
-  uci set dhcp.@dnsmasq[0].rebind_protection='1'
-  uci set dhcp.@dnsmasq[0].rebind_localhost='1'
-  uci set dhcp.@dnsmasq[0].cachesize='4096'
-fi
-if uci -q get dhcp.lan >/dev/null 2>&1; then
-  uci set dhcp.lan.ra='server'
-  uci set dhcp.lan.dhcpv6='server'
-  uci set dhcp.lan.ra_slaac='1'
-  uci set dhcp.lan.ra_default='0'
-  uci set dhcp.lan.ra_lifetime='1800'
-  uci set dhcp.lan.dns_service='1'
-  uci -q delete dhcp.lan.ra_flags
-  uci add_list dhcp.lan.ra_flags='managed-config'
-  uci add_list dhcp.lan.ra_flags='other-config'
-fi
-uci commit dhcp
-
-# 启用 firewall4 原生 Software Flow Offloading、FullCone NAT 与 WAN MSS/MTU 钳制（保障双栈 PPPoE 正常）
-if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
-  uci set firewall.@defaults[0].flow_offloading='1'
-  uci set firewall.@defaults[0].fullcone='1'
-  if [ "\$(uci -q get firewall.@zone[1].name)" = "wan" ]; then
-    uci set firewall.@zone[1].fullcone='1'
-    uci set firewall.@zone[1].mtu_fix='1'
-  fi
-  uci commit firewall
-fi
-
-# x86_64 启用 irqbalance 多核中断均衡（R66S 未安装 irqbalance，走专属精确绑核）
-if uci -q get irqbalance.irqbalance >/dev/null 2>&1; then
-  uci set irqbalance.irqbalance.enabled='1'
-  uci commit irqbalance
-fi
-
-exit 0
-EOF
-chmod +x files/etc/uci-defaults/99-custom-defaults
-
-# 6. 电犀牛 R66S (RK3568 4x Cortex-A55 + 双 2.5G RTL8125B) 专属硬中断精确绑核 + RPS/XPS + 调频特调
-if [ "${TARGET_PROFILE}" = "r66s" ]; then
-  cat << 'EOF' > files/etc/hotplug.d/net/45-r66s-smp-affinity
-#!/bin/sh
-
-[ "${ACTION}" = "add" ] || [ "${ACTION}" = "up" ] || exit 0
-case "${INTERFACE}" in
-  eth0|eth1) ;;
-  *) exit 0 ;;
-esac
-
-# 将 eth0 硬中断固定至 CPU1 (mask 2)，eth1 硬中断固定至 CPU2 (mask 4)
-# 避免双 2.5G 网卡硬中断挤占 CPU0，同时将软中断 RPS 分发至其余 3 核并行处理
-if [ "${INTERFACE}" = "eth0" ]; then
-  IRQ_MASK="2"
-  RPS_MASK="d"
-  XPS_MASK="2"
-else
-  IRQ_MASK="4"
-  RPS_MASK="b"
-  XPS_MASK="4"
-fi
-
-for irq in $(awk -v dev="${INTERFACE}" '$0 ~ dev {gsub(/:/, "", $1); print $1}' /proc/interrupts 2>/dev/null); do
-  [ -w "/proc/irq/${irq}/smp_affinity" ] && echo "${IRQ_MASK}" > "/proc/irq/${irq}/smp_affinity" 2>/dev/null || true
-done
-
-for rxq in /sys/class/net/"${INTERFACE}"/queues/rx-*; do
-  [ -w "${rxq}/rps_cpus" ] && echo "${RPS_MASK}" > "${rxq}/rps_cpus" 2>/dev/null || true
-  [ -w "${rxq}/rps_flow_cnt" ] && echo 4096 > "${rxq}/rps_flow_cnt" 2>/dev/null || true
-done
-
-for txq in /sys/class/net/"${INTERFACE}"/queues/tx-*; do
-  [ -w "${txq}/xps_cpus" ] && echo "${XPS_MASK}" > "${txq}/xps_cpus" 2>/dev/null || true
-done
-EOF
-
-  # 使用 OpenWrt 原生 /etc/rc.local 持久化写入 Linux 7.3 schedutil rate_limit_us=500
-  # （schedutil 调度器本身已在内核编译期设为默认，重启持久生效且零自定义 init 服务）
-  mkdir -p files/etc
-  cat << 'EOF' > files/etc/rc.local
-# Put your custom commands here that should be executed once
-# the system init finished. By default this file does nothing.
-
-if [ -w /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us ]; then
-	echo 500 > /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us 2>/dev/null || true
-fi
-
-exit 0
-EOF
-fi
