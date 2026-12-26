@@ -97,7 +97,7 @@ jobs:
       run:
         shell: env --default-signal=PIPE bash --noprofile --norc -eo pipefail {0}
     env:
-      CCACHE_MAXSIZE: 4G
+      CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
       CCACHE_COMPRESSLEVEL: "6"
       CCACHE_SLOPPINESS: time_macros,file_macro,locale
@@ -150,10 +150,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
-          key: openwrt-${{ matrix.profile }}-dl-${{ hashFiles('configs/*.config', 'scripts/apply-kernel.sh') }}-${{ env.OPENWRT_SHA }}
+          key: openwrt-dl-${{ env.OPENWRT_SHA }}
           restore-keys: |
-            openwrt-${{ matrix.profile }}-dl-${{ hashFiles('configs/*.config', 'scripts/apply-kernel.sh') }}-
-            openwrt-${{ matrix.profile }}-dl-
+            openwrt-dl-
 
       - name: Restore toolchain
         id: cache-toolchain
@@ -238,6 +237,11 @@ jobs:
       - name: Toolchain
         working-directory: openwrt
         run: |
+          if [ "${{ steps.cache-toolchain.outputs.cache-hit }}" = "true" ]; then
+            find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* \
+              \( -path '*/stamp/*' -o -name '.prepared*' -o -name '.built*' -o -name '.installed*' \) \
+              -type f -exec touch {} + 2>/dev/null || true
+          fi
           BUILD_JOBS="$(($(nproc) * 2))"
           make tools/install -j"${BUILD_JOBS}" || make tools/install -j1 V=s
           make toolchain/install -j"${BUILD_JOBS}" || make toolchain/install -j1 V=s
@@ -381,6 +385,7 @@ jobs:
 
       - name: Save dl
         if: always() && steps.cache-dl.outputs.cache-hit != 'true' && steps.cache-ready.outputs.dl == 'true'
+        continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: openwrt/dl

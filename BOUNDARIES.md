@@ -80,5 +80,5 @@
    - `Toolchain`：`make target/linux/prepare` 内核补丁必须 0-fuzz、0-reject。
    - `Build kernel`：`make kernel_oldconfig` 不允许出现 `warning: symbol value .* invalid for`。
 2. **运行期零报错标准**：刷机启动后的 `dmesg` 与 `logread` 应无缺失固件文件、无效 sysctl 键、废弃配置项、签名错误、软件源 404 或异常崩溃服务。
-3. **缓存与速度**：以 `HEAD:tools` + `HEAD:toolchain` 哈希作为 `toolchain` 缓存键；`dl`、`toolchain`、`ccache`（`4G`）独立缓存；使用 `sudo rm -rf` 快速释放构建机磁盘空间。
+3. **缓存与速度**：以 `HEAD:tools` + `HEAD:toolchain` 哈希作为 `toolchain` 缓存键；双端共享 `dl` 缓存、`toolchain` 精确命中时自动刷新 stamp 时间戳免重编、`ccache` 上限 `1G`（防止超出 GitHub 10 GB 仓库缓存上限挤掉工具链缓存）；使用 `sudo rm -rf` 快速释放构建机磁盘空间。
 4. **命名与文档风格**：工作流、Job 与 Step 名称保持简短直白（1–2 个词，不加括号备注）；文件名、工作流与文档标题不写死内核具体版本号；文档简洁客观，不堆砌套话。
