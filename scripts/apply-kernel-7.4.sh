@@ -108,6 +108,8 @@ done
 
 if [ -d "${SRC74}/package/kernel/linux/modules" ]; then
   cp -a "${SRC74}/package/kernel/linux/modules/." "./package/kernel/linux/modules/"
+  # 修复 openwrt74 全部模块依赖中遗漏 LINUX_7_4 的 +LINUX_7_3: 条件（含 kmod-phy-realtek -> kmod-phy-package 等 4 处）
+  sed -i 's/+LINUX_7_3:/+(LINUX_7_3||LINUX_7_4):/g' ./package/kernel/linux/modules/*.mk
 fi
 
 # 1c. 目标架构（x86 或 rockchip）7.4 内核补丁、配置、子目标 config-7.4 与 Makefile
