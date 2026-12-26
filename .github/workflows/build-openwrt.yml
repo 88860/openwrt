@@ -224,7 +224,13 @@ jobs:
         run: |
           BUILD_JOBS="$(($(nproc) * 2))"
           echo "Compiling Linux 7.4 kernel for ${{ matrix.profile }} with ${BUILD_JOBS} parallel jobs ($(nproc) vCPUs)..."
-          { yes "" || true; } | make kernel_oldconfig CONFIG_TARGET=subtarget
+          { yes "" || true; } | make kernel_oldconfig CONFIG_TARGET=subtarget 2>&1 | tee ../kernel-oldconfig.log
+          echo "=== Kernel Kconfig Warning Audit ==="
+          if grep -iE "warning: symbol value .* invalid for" ../kernel-oldconfig.log; then
+            echo "Detected invalid Kconfig symbol values in kernel_oldconfig — must fix root cause."
+            exit 1
+          fi
+          echo "Kernel Kconfig audit passed: 0 invalid symbol warnings."
           make target/linux/compile -j"${BUILD_JOBS}" || make target/linux/compile -j1 V=s
           if [ "${{ inputs.enable_ccache }}" != "false" ] && [ -d .ccache ]; then
             CCACHE_DIR="$PWD/.ccache" ccache -s || true

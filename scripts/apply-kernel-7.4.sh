@@ -45,8 +45,11 @@ from pathlib import Path
 cfg = Path(sys.argv[1])
 pairs = sys.argv[2:]
 overrides = {}
+deletes = set()
 for item in pairs:
-    if item.startswith("!"):
+    if item.startswith("-"):
+        deletes.add(item[1:])
+    elif item.startswith("!"):
         k = item[1:]
         overrides[k] = f"# {k} is not set"
     else:
@@ -57,6 +60,8 @@ lines = cfg.read_text(encoding="utf-8").splitlines()
 seen = set()
 out = []
 for line in lines:
+    if any(line.startswith(f"{k}=") or line == f"# {k} is not set" for k in deletes):
+        continue
     matched_key = None
     for k in overrides:
         if line.startswith(f"{k}=") or line == f"# {k} is not set":
@@ -110,6 +115,10 @@ if [ -d "${SRC74}/package/kernel/linux/modules" ]; then
   cp -a "${SRC74}/package/kernel/linux/modules/." "./package/kernel/linux/modules/"
   # 修复 openwrt74 全部模块依赖中遗漏 LINUX_7_4 的 +LINUX_7_3: 条件（含 kmod-phy-realtek -> kmod-phy-package 等 4 处）
   sed -i 's/+LINUX_7_3:/+(LINUX_7_3||LINUX_7_4):/g' ./package/kernel/linux/modules/*.mk
+  # Linux 7.4 中 r8169 驱动新增 select PHYLINK，为 kmod-r8169 补齐 +kmod-phylink 依赖（x86_64 与 R66S 共用）
+  if [ -f ./package/kernel/linux/modules/netdevices.mk ] && ! grep -q 'kmod-phy-realtek +kmod-mdio-devres +kmod-phylink' ./package/kernel/linux/modules/netdevices.mk; then
+    sed -i 's/\(DEPENDS:=@PCI_SUPPORT +kmod-mii +r8169-firmware +kmod-phy-realtek +kmod-mdio-devres\)$/\1 +kmod-phylink/' ./package/kernel/linux/modules/netdevices.mk
+  fi
 fi
 
 # 1c. 目标架构（x86 或 rockchip）7.4 内核补丁、配置、子目标 config-7.4 与 Makefile
@@ -172,6 +181,7 @@ update_kconfig "./target/linux/generic/config-7.4" \
   "CONFIG_RPS=y" \
   "CONFIG_XPS=y" \
   "CONFIG_BQL=y" \
+  "CONFIG_STRIP_ASM_SYMS=y" \
   "!CONFIG_MTD_SPLIT_EROFS_ROOT"
 echo "[kernel-7.4] Applied Linux 7.4 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
 
@@ -239,6 +249,11 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_PHYLIB_LEDS" \
     "CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y" \
     "CONFIG_ARM64_USE_LSE_ATOMICS=y" \
+    "-CONFIG_CRYPTO_DEV_FSL_CAAM_INTC_COUNT_THLD" \
+    "-CONFIG_CRYPTO_DEV_FSL_CAAM_INTC_TIME_THLD" \
+    "-CONFIG_CRYPTO_DEV_FSL_CAAM_RINGSIZE" \
+    "-CONFIG_CRYPTO_DEV_QCE_SW_MAX_LEN" \
+    "!CONFIG_CRYPTO_DEV_ROCKCHIP2" \
     "!CONFIG_CLK_RK3308" \
     "!CONFIG_CLK_RK3562" \
     "!CONFIG_ROCKCHIP_ERRATUM_3588001" \
