@@ -202,6 +202,7 @@ jobs:
           git clone --depth 1 --branch main   https://github.com/asvow/luci-app-tailscale.git     package/extra/luci-app-tailscale
           git clone --depth 1 --branch main   https://github.com/sirpdboy/luci-app-taskplan.git   package/extra/luci-app-taskplan
           git clone --depth 1 --branch main   https://github.com/chenmozhijin/luci-app-socat.git  package/extra/luci-app-socat
+          git clone --depth 1 --branch master https://github.com/jerrykuku/luci-theme-argon.git     package/extra/luci-theme-argon
 
       - name: Kernel
         working-directory: openwrt

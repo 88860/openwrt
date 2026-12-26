@@ -149,9 +149,18 @@ if "option en 'English'" not in text:
     if anchor not in text:
         raise SystemExit("Failed to find config internal 'languages' in /etc/config/luci")
     text = text.replace(anchor, anchor + "\toption en 'English'\n", 1)
+if "option mediaurlbase '/luci-static/bootstrap'" in text:
+    text = text.replace("option mediaurlbase '/luci-static/bootstrap'", "option mediaurlbase '/luci-static/argon'", 1)
 p.write_text(text, encoding="utf-8")
-print("[diy-part2] Baked default LuCI language zh_cn & bilingual en into /etc/config/luci")
+print("[diy-part2] Baked default LuCI language zh_cn, bilingual en & Argon theme into /etc/config/luci")
 PYEOF
+fi
+
+LUCI_LIGHT_MK="feeds/luci/collections/luci-light/Makefile"
+if [ -f "${LUCI_LIGHT_MK}" ]; then
+  sed -i 's/+luci-theme-bootstrap/+luci-theme-argon/g' "${LUCI_LIGHT_MK}"
+  rm -f tmp/.packageinfo
+  echo "[diy-part2] Replaced luci-theme-bootstrap with luci-theme-argon in luci-light"
 fi
 
 IRQBAL_CFG="feeds/packages/utils/irqbalance/files/irqbalance.config"

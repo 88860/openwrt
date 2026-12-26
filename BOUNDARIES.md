@@ -55,7 +55,7 @@
 ## 5. 界面、监控与内置应用
 
 1. **LuCI 界面**：
-   - 主题固定 `luci-theme-bootstrap`，内置中英双语且默认 `zh_cn`。
+   - 主题固定 `luci-theme-argon`（v3+ 已内置 Argon 主题设置，无需额外兼容包）+ `luci-i18n-argon-config-zh-cn`，彻底剔除 `luci-theme-bootstrap`；内置中英双语且默认 `zh_cn`。
    - 编译期从 `luci-mod-system.json` 与前端视图中彻底移除「系统 → LED 配置」（`leds`）与「系统 → 插件」（`plugins`），并同步移除 `base-files` 中无用的 `/etc/init.d/led` 与 `/etc/init.d/gpio_switch` 启动脚本，完整保留「系统 → 软件包」用于在线更新。
 2. **首页原生指标扩展**：
    - 通过原生 `rpcd-mod-ucode`（`/usr/share/rpcd/ucode/luci.sysmetrics`，零常驻进程）与 `10_system.js` 补丁提供指标，不引入额外守护进程或第三方主题卡片。
