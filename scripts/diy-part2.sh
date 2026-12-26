@@ -113,12 +113,10 @@ if "option lang 'auto'" in text:
 elif "option lang 'zh_cn'" not in text:
     raise SystemExit("Failed to find option lang in /etc/config/luci")
 if "option en 'English'" not in text:
-    anchor = "config internal 'languages'
-"
+    anchor = "config internal 'languages'\n"
     if anchor not in text:
         raise SystemExit("Failed to find config internal 'languages' in /etc/config/luci")
-    text = text.replace(anchor, anchor + "	option en 'English'
-", 1)
+    text = text.replace(anchor, anchor + "\toption en 'English'\n", 1)
 p.write_text(text, encoding="utf-8")
 print("[diy-part2] Baked default LuCI language zh_cn & bilingual en into /etc/config/luci")
 PYEOF
