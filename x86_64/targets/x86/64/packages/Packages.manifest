@@ -1,5 +1,5 @@
 Package: base-files
-Version: 1~15fe214
+Version: 1~5eea56c
 Depends: busybox, fstools, fwtool, jsonfilter, libc, netifd, openwrt-keyring, procd, procd-seccomp, ucode, ucode-mod-digest, ucode-mod-fs, usign
 Provides: base-files-any
 Source: feeds/base/base-files

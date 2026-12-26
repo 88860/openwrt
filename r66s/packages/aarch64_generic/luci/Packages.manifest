@@ -754,7 +754,7 @@ Section: luci
 URL: https://github.com/openwrt/luci
 Maintainer: OpenWrt LuCI community
 Architecture: aarch64_generic
-Installed-Size: 184958
+Installed-Size: 184994
 Description: LuCI Status Pages
 
 Package: luci-mod-system

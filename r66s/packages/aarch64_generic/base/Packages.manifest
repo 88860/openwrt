@@ -71,7 +71,7 @@ Section: net
 URL: http://www.thekelleys.org.uk/dnsmasq/
 CPE-ID: cpe:/a:thekelleys:dnsmasq
 Architecture: aarch64_generic
-Installed-Size: 537321
+Installed-Size: 537474
 Description: It is intended to provide coupled DNS and DHCP service to a LAN. This is a fully configurable variant with DHCPv4, DHCPv6, DNSSEC, Authoritative DNS and nftset, Conntrack support & NO_ID enabled by default.
 
 Package: e2fsprogs
@@ -1143,7 +1143,7 @@ License: GPL-2.0
 Section: net
 Maintainer: Álvaro Fernández Rojas <noltari@gmail.com>
 Architecture: aarch64_generic
-Installed-Size: 141382
+Installed-Size: 141407
 Description: odhcpd is a daemon for serving and relaying IP management protocols to configure clients and downstream routers. It tries to follow the RFC 6204 requirements for IPv6 home routers. This is a variant with support for RA and DHCPv6. It can also be used to relay RA, DHCPv6 and NDP messages between routed (non-bridged) interfaces in case no delegated prefixes are available.
 
 Package: openssl-util

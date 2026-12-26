@@ -779,7 +779,7 @@ Section: luci
 URL: https://github.com/openwrt/luci
 Maintainer: OpenWrt LuCI community
 Architecture: x86_64
-Installed-Size: 189054
+Installed-Size: 189090
 Description: LuCI Status Pages
 
 Package: luci-mod-system
