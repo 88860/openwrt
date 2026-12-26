@@ -82,12 +82,12 @@ cfg.write_text("\n".join(out) + "\n", encoding="utf-8")
 PYEOF
 }
 
-echo "[kernel-7.4] Target architecture: ${TARGET_ARCH}"
+echo "[kernel] Target architecture: ${TARGET_ARCH}"
 
 # ---------------------------------------------------------------------------
 # 1. 仅叠加 Linux 7.4 内核树与子目标 config-7.4（来自 openwrt-migration/openwrt74）
 # ---------------------------------------------------------------------------
-echo "[kernel-7.4] Cloning openwrt-migration/openwrt74 (branch: ${TARGET_ARCH})..."
+echo "[kernel] Cloning openwrt-migration/openwrt74 (branch: ${TARGET_ARCH})..."
 git clone --depth 1 --single-branch --branch "${TARGET_ARCH}" \
   https://github.com/openwrt-migration/openwrt74.git "${TMPDIR}/openwrt74"
 
@@ -139,7 +139,7 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "${SRC74}/target/linux/rockchip/arm
   cp -f "${SRC74}/target/linux/rockchip/armv8/config-7.4" "./target/linux/rockchip/armv8/config-7.4"
 fi
 
-echo "[kernel-7.4] Installed kernel version metadata:"
+echo "[kernel] Installed kernel version metadata:"
 cat ./target/linux/generic/kernel-7.4
 
 # ---------------------------------------------------------------------------
@@ -147,14 +147,14 @@ cat ./target/linux/generic/kernel-7.4
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-BBR_PATCH="${REPO_ROOT}/patches/990-tcp-bbrv3-linux-7.4.patch"
+BBR_PATCH="${REPO_ROOT}/patches/990-tcp-bbrv3.patch"
 
 if [ ! -s "${BBR_PATCH}" ]; then
   echo "Error: local BBRv3 patch not found or empty: ${BBR_PATCH}" >&2
   exit 1
 fi
 
-echo "[kernel-7.4] Installing verified Linux 7.4 BBRv3 patch..."
+echo "[kernel] Installing verified Linux 7.4 BBRv3 patch..."
 cp -f "${BBR_PATCH}" "./target/linux/generic/hack-7.4/990-tcp-bbrv3.patch"
 
 # 通用 Linux 7.4 内核级转发优化：
@@ -183,7 +183,7 @@ update_kconfig "./target/linux/generic/config-7.4" \
   "CONFIG_BQL=y" \
   "CONFIG_STRIP_ASM_SYMS=y" \
   "!CONFIG_MTD_SPLIT_EROFS_ROOT"
-echo "[kernel-7.4] Applied Linux 7.4 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
+echo "[kernel] Applied Linux 7.4 generic forwarding Kconfig tuning (BBRv3 + FQ + BPF_JIT + BUSY_POLL)"
 
 # ---------------------------------------------------------------------------
 # 3. 平台专属内核 Kconfig 级特调与 R66S 硬件深度剔除
@@ -202,9 +202,9 @@ if [ "${TARGET_ARCH}" = "x86" ] && [ -f "./target/linux/x86/64/config-7.4" ]; th
   # 为官方 target/linux/x86/modules.mk 中的 kmod-amd-xgbe 补齐 +kmod-net-selftests 依赖
   if [ -f "./target/linux/x86/modules.mk" ] && ! grep -q '+kmod-net-selftests' "./target/linux/x86/modules.mk"; then
     sed -i 's/\(DEPENDS:=@PCI_SUPPORT @TARGET_x86_64 +kmod-ptp +kmod-libphy +kmod-mdio-devres\)$/\1 +kmod-net-selftests/' "./target/linux/x86/modules.mk"
-    echo "[kernel-7.4] Added +kmod-net-selftests dependency to x86 kmod-amd-xgbe (Linux 7.4)"
+    echo "[kernel] Added +kmod-net-selftests dependency to x86 kmod-amd-xgbe (Linux 7.4)"
   fi
-  echo "[kernel-7.4] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
+  echo "[kernel] Applied x86/64 kernel Kconfig tuning & legacy/debug pruning"
 fi
 
 if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/config-7.4" ]; then
@@ -348,15 +348,15 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
   if [ -s "${R66S_DTS_PATCH}" ]; then
     mkdir -p ./target/linux/rockchip/patches-7.4
     cp -f "${R66S_DTS_PATCH}" ./target/linux/rockchip/patches-7.4/
-    echo "[kernel-7.4] Installed R66S unused multimedia/GPU/IOMMU DT disable patch"
+    echo "[kernel] Installed R66S unused multimedia/GPU/IOMMU DT disable patch"
   fi
-  echo "[kernel-7.4] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
+  echo "[kernel] Applied R66S deep kernel-level hardware pruning, schedutil default & PCIEASPM_PERFORMANCE"
 fi
 
 # ---------------------------------------------------------------------------
 # 4. 集成原生 nftables / firewall4 FullCone NAT（SONiC FullCone，跳过 iptables/fw3）
 # ---------------------------------------------------------------------------
-echo "[kernel-7.4] Cloning mufeng05/openwrt-sonic-fullcone..."
+echo "[kernel] Cloning mufeng05/openwrt-sonic-fullcone..."
 git clone --depth 1 --single-branch \
   https://github.com/mufeng05/openwrt-sonic-fullcone.git "${TMPDIR}/sonic-fullcone"
 
@@ -431,4 +431,4 @@ else
   exit 1
 fi
 
-echo "[kernel-7.4] All Linux 7.4 + BBRv3 + nftables FullCone + hardware pruning completed cleanly."
+echo "[kernel] All Linux 7.4 + BBRv3 + nftables FullCone + hardware pruning completed cleanly."
