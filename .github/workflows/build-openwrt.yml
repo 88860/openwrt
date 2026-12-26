@@ -1,6 +1,8 @@
 name: OpenWrt
 
 on:
+  schedule:
+    - cron: "0 20 * * *"
   workflow_dispatch:
     inputs:
       target:
@@ -30,6 +32,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   lint:
@@ -44,7 +48,7 @@ jobs:
       - name: Shellcheck
         run: shellcheck -S warning scripts/*.sh
 
-      - name: Build matrix
+      - name: Matrix
         id: set-matrix
         env:
           TARGET_INPUT: ${{ inputs.target || 'all' }}
@@ -57,12 +61,14 @@ jobs:
                   "profile": "x86_64",
                   "kernel_arch": "x86",
                   "target_dir": "x86/64",
+                  "pkg_arch": "x86_64",
                   "image_glob": "*combined*.img.gz",
               },
               {
                   "profile": "r66s",
                   "kernel_arch": "rockchip",
                   "target_dir": "rockchip/armv8",
+                  "pkg_arch": "aarch64_generic",
                   "image_glob": "*lunzn_fastrhino-r66s*.img.gz",
               },
           ]
@@ -72,14 +78,14 @@ jobs:
           PYEOF
 
   build:
-    name: Build (${{ matrix.profile }})
+    name: Build ${{ matrix.profile }}
     needs: lint
     runs-on: ubuntu-24.04
     defaults:
       run:
         shell: env --default-signal=PIPE bash --noprofile --norc -eo pipefail {0}
     env:
-      CCACHE_MAXSIZE: 3G
+      CCACHE_MAXSIZE: 4G
       CCACHE_COMPRESS: "1"
       CCACHE_COMPRESSLEVEL: "6"
       CCACHE_SLOPPINESS: time_macros,file_macro,locale
@@ -91,21 +97,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Free disk space
+      - name: Clean disk
         run: |
-          for dir in /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL; do
-            if [ -d "${dir}" ]; then
-              sudo find "${dir}" -mindepth 1 -delete || true
-              sudo rmdir "${dir}" || true
-            fi
-          done
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get clean
           df -h
 
-      - name: Install dependencies
+      - name: Install deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
             build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git \
             libncurses-dev libssl-dev python3-dev python3-pyelftools python3-setuptools \
@@ -116,17 +117,33 @@ jobs:
           git clone --depth 1 --branch main https://github.com/openwrt/openwrt.git openwrt
           echo "OPENWRT_SHA=$(git -C openwrt rev-parse --short HEAD)" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+          TOOLCHAIN_HASH="$(git -C openwrt rev-parse HEAD:tools HEAD:toolchain | sha256sum | cut -c1-16)"
+          echo "TOOLCHAIN_HASH=${TOOLCHAIN_HASH}" >> "$GITHUB_ENV"
 
-      - name: Restore dl cache
+      - name: Signing key
+        working-directory: openwrt
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          if [ -z "${APK_SIGN_KEY}" ]; then
+            echo "Error: APK_SIGN_KEY secret is not configured." >&2
+            exit 1
+          fi
+          printf '%s\n' "${APK_SIGN_KEY}" > private-key.pem
+          chmod 600 private-key.pem
+          openssl pkey -in private-key.pem -pubout -out public-key.pem
+
+      - name: Restore dl
         id: cache-dl
         uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
-          key: openwrt-${{ matrix.profile }}-dl-${{ env.OPENWRT_SHA }}-${{ hashFiles('configs/*.config', 'scripts/apply-kernel.sh') }}
+          key: openwrt-${{ matrix.profile }}-dl-${{ hashFiles('configs/*.config', 'scripts/apply-kernel.sh') }}-${{ env.OPENWRT_SHA }}
           restore-keys: |
+            openwrt-${{ matrix.profile }}-dl-${{ hashFiles('configs/*.config', 'scripts/apply-kernel.sh') }}-
             openwrt-${{ matrix.profile }}-dl-
 
-      - name: Restore toolchain cache
+      - name: Restore toolchain
         id: cache-toolchain
         uses: actions/cache/restore@v6
         with:
@@ -134,9 +151,9 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-${{ hashFiles('patches/990-tcp-bbrv3.patch', 'scripts/apply-kernel.sh') }}
+          key: openwrt-${{ matrix.profile }}-toolchain-${{ env.TOOLCHAIN_HASH }}
           restore-keys: |
-            openwrt-${{ matrix.profile }}-toolchain-${{ env.OPENWRT_SHA }}-
+            openwrt-${{ matrix.profile }}-toolchain-
 
       - name: Restore ccache
         id: cache-ccache
@@ -148,7 +165,7 @@ jobs:
           restore-keys: |
             openwrt-${{ matrix.profile }}-ccache-
 
-      - name: Update feeds
+      - name: Feeds
         working-directory: openwrt
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
@@ -160,7 +177,7 @@ jobs:
             exit 1
           fi
 
-      - name: Apply kernel
+      - name: Kernel
         working-directory: openwrt
         run: |
           bash "$GITHUB_WORKSPACE/scripts/apply-kernel.sh" "${{ matrix.kernel_arch }}"
@@ -184,13 +201,13 @@ jobs:
             exit 1
           fi
 
-      - name: Download sources
+      - name: Download
         working-directory: openwrt
         run: |
           make download -j"$(($(nproc) * 4))"
           find dl -size -1024c -exec ls -l {} \; -delete
 
-      - name: Build toolchain
+      - name: Toolchain
         working-directory: openwrt
         run: |
           BUILD_JOBS="$(($(nproc) * 2))"
@@ -224,7 +241,7 @@ jobs:
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
           fi
 
-      - name: Collect images
+      - name: Package
         run: |
           mkdir -p firmware
           TARGET_DIR="openwrt/bin/targets/${{ matrix.target_dir }}"
@@ -234,14 +251,38 @@ jobs:
           (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
           ls -lh firmware/
 
-      - name: Upload artifact
+          REPO_DIR="repo/${{ matrix.profile }}"
+          mkdir -p "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages"
+          cp -a "${TARGET_DIR}/packages/." "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages/"
+          mkdir -p "${REPO_DIR}/packages"
+          cp -a openwrt/bin/packages/. "${REPO_DIR}/packages/"
+          cp -f openwrt/public-key.pem "${REPO_DIR}/public-key.pem"
+
+          APK_BIN="openwrt/staging_dir/host/bin/apk"
+          for feed in base luci packages routing video nikki; do
+            FDIR="${REPO_DIR}/packages/${{ matrix.pkg_arch }}/${feed}"
+            mkdir -p "${FDIR}"
+            if [ ! -f "${FDIR}/packages.adb" ]; then
+              "${APK_BIN}" mkndx --sign openwrt/private-key.pem --output "${FDIR}/packages.adb"
+            fi
+          done
+          du -sh "${REPO_DIR}"
+
+      - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
           name: openwrt-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
           path: firmware/
           retention-days: 14
 
-      - name: Publish release
+      - name: Upload repo
+        uses: actions/upload-artifact@v7
+        with:
+          name: repo-${{ matrix.profile }}
+          path: repo/
+          retention-days: 1
+
+      - name: Release
         if: inputs.upload_release != false
         uses: softprops/action-gh-release@v3
         with:
@@ -256,7 +297,24 @@ jobs:
             firmware/SHA256SUMS.txt
             firmware/config.buildinfo
 
-      - name: Check caches
+      - name: Update latest
+        if: inputs.upload_release != false
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest-${{ matrix.profile }}
+          name: OpenWrt ${{ matrix.profile }} latest
+          make_latest: "false"
+          body: |
+            - Target: `${{ matrix.profile }}`
+            - Build: `${{ env.BUILD_DATE }}`
+            - OpenWrt: `main` (`${{ env.OPENWRT_SHA }}`)
+            - Linux: `${{ env.KERNEL_VER }}`
+          files: |
+            firmware/*.img.gz
+            firmware/SHA256SUMS.txt
+            firmware/config.buildinfo
+
+      - name: Check cache
         id: cache-ready
         if: always()
         run: |
@@ -279,14 +337,14 @@ jobs:
             echo "ccache=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Save dl cache
+      - name: Save dl
         if: always() && steps.cache-dl.outputs.cache-hit != 'true' && steps.cache-ready.outputs.dl == 'true'
         uses: actions/cache/save@v6
         with:
           path: openwrt/dl
           key: ${{ steps.cache-dl.outputs.cache-primary-key }}
 
-      - name: Save toolchain cache
+      - name: Save toolchain
         if: always() && steps.cache-toolchain.outputs.cache-hit != 'true' && steps.cache-ready.outputs.toolchain == 'true'
         uses: actions/cache/save@v6
         with:
@@ -302,3 +360,44 @@ jobs:
         with:
           path: openwrt/.ccache
           key: ${{ steps.cache-ccache.outputs.cache-primary-key }}
+
+  publish-repo:
+    name: Publish repo
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download repos
+        uses: actions/download-artifact@v7
+        with:
+          pattern: repo-*
+          merge-multiple: true
+          path: incoming
+
+      - name: Publish Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pages
+          if git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages
+          else
+            git init pages
+            git -C pages checkout -B gh-pages
+          fi
+
+          for target in x86_64 r66s; do
+            if [ -d "incoming/${target}" ]; then
+              rm -rf "pages/${target}"
+              cp -a "incoming/${target}" "pages/${target}"
+            fi
+          done
+          touch pages/.nojekyll
+
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Update package repo"
+            git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
+          fi
