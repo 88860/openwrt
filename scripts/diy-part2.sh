@@ -779,7 +779,7 @@ from pathlib import Path
 
 p = Path(sys.argv[1])
 text = p.read_text(encoding="utf-8")
-old_gen = "random=$(awk 'BEGIN{srand(); printf "%06d", int(rand() * 1000000)}')"
+old_gen = "random=$(awk 'BEGIN{srand(); printf \"%06d\", int(rand() * 1000000)}')"
 new_gen = "random=$(dd if=/dev/urandom bs=512 count=1 2>/dev/null | tr -dc 'A-Za-z0-9_.*@!~-' | head -c 32)"
 if old_gen not in text:
     raise SystemExit("Failed to find default api_secret generator in nikki init.sh")
