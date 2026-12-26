@@ -26,7 +26,7 @@
 4. **`r66s` 专属配置**：
    - 目标：`rockchip/armv8`（`lunzn_fastrhino-r66s`），SquashFS + Ext4，根分区 `512 MB`，`-mcpu=cortex-a55+crypto+crc`。
    - 硬件收敛：仅保留 RK3568 核心外设、双 2.5G RTL8125B（`kmod-r8169`，含 Linux 7.4 必需的 `+kmod-phylink`）、双 USB 3.0 与 Micro-SDXC。
-   - 彻底裁剪：在包配置与内核 Kconfig 层剔除非 RK3568 SoC 驱动、Wi-Fi、蓝牙、音频、DRM/FB 显示、ATA/NVMe、蜂窝模块、`CRYPTO_DEV_ROCKCHIP2`、`irqbalance`、`uboot-envtools`、`mkf2fs`、`kmod-gpio-button-hotplug`；移除硬件流卸载及对应 LuCI 界面选项。
+   - 彻底裁剪：在包配置与内核 Kconfig 层剔除非 RK3568 SoC 驱动、Wi-Fi、蓝牙、音频、DRM/FB 显示、ATA/NVMe、蜂窝模块、`CRYPTO_DEV_ROCKCHIP2`、`irqbalance`、`uboot-envtools`、`mkf2fs`、`kmod-gpio-button-hotplug`、`smartmontools`；移除硬件流卸载及对应 LuCI 界面选项。
    - 连接跟踪：兼顾 1GB/2GB 内存版本，`nf_conntrack_max=65536`，`hashsize=16384`，`tcp_max_tw_buckets=16384`。
 5. **用户态对齐**：除 `luci-app-dockerman=m` 仅限 `x86_64` 外，两款目标的内置用户态应用与自有源可选插件（`=m`）保持一致。
 
@@ -68,7 +68,7 @@
    - `nikki.conf` 默认固化：`unify_delay='1'`、`tcp_concurrent='1'`、`dns_mode='redir-host'`、清空 `fake_ip_range`、`fake_ip_cache='0'`、`fake_ip_ping_hijack='0'`、`sniffer='1'`、`sniffer_sniff_dns_mapping='1'`、`sniffer_sniff_pure_ip='1'`、`sniffer_sniff='1'`；其余 DNS 覆盖、Hosts 覆盖、规则覆盖保持关闭以完整尊重用户配置文件。
    - 修改 `nikki/files/uci-defaults/init.sh`，将首次开机随机密钥由 6 位纯数字升级为 `/dev/urandom` 生成的 32 位混合字符串（`A-Za-z0-9_.*@!~-`），不向公开仓库写入静态密钥。
 4. **基础服务**：
-   - `ddns-scripts` 原地改写 Makefile，断开 `ddns-scripts-services` 依赖，直接内嵌 `aliyun.com`、`cloudflare.com-v4`、`dnspod.com`、`dnspod.cn`、`dnspod.cn-v3` 五家服务商脚本与配置。
+   - `ddns-scripts` 原地改写 Makefile，断开 `ddns-scripts-services` 依赖，直接内嵌 `aliyun.com`、`cloudflare.com-v4`、`dnspod.com`、`dnspod.cn`、`dnspod.cn-v3` 五家服务商脚本与配置，并内置轻量级 `drill` 支持 DDNS TCP DNS 解析。
    - UPnP 使用 `miniupnpd-nftables`。
 
 ## 6. 质量门禁与仓库规范
