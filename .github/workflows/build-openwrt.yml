@@ -170,7 +170,10 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
-          rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6
+          rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 \
+                 feeds/packages/net/smartdns feeds/luci/applications/luci-app-smartdns \
+                 feeds/packages/net/mosdns feeds/packages/net/v2ray-geodata \
+                 feeds/packages/net/ddns-go feeds/luci/applications/luci-app-ddns-go
           ./scripts/feeds install -a
           ./scripts/feeds install -a 2>&1 | tee ../feeds-install-verify.log
           if grep -E "WARNING:|ERROR:" ../feeds-update.log ../feeds-install-verify.log; then
