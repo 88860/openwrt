@@ -5,6 +5,13 @@ on:
     - cron: "0 20 * * *"
   workflow_dispatch:
     inputs:
+      mode:
+        description: "Mode"
+        type: choice
+        default: "full"
+        options:
+          - full
+          - packages
       target:
         description: "Target"
         type: choice
@@ -41,6 +48,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      mode: ${{ steps.set-matrix.outputs.mode }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -52,6 +60,8 @@ jobs:
         id: set-matrix
         env:
           TARGET_INPUT: ${{ inputs.target || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
+          MODE_INPUT: ${{ inputs.mode || 'full' }}
         run: |
           python3 - << 'PYEOF' >> "$GITHUB_OUTPUT"
           import json, os
@@ -75,6 +85,8 @@ jobs:
           sel = os.environ.get("TARGET_INPUT", "all")
           chosen = all_targets if sel == "all" else [t for t in all_targets if t["profile"] == sel]
           print("matrix=" + json.dumps({"include": chosen}, ensure_ascii=False))
+          mode = "packages" if os.environ.get("EVENT_NAME") == "schedule" else os.environ.get("MODE_INPUT", "full")
+          print("mode=" + mode)
           PYEOF
 
   build:
@@ -171,7 +183,6 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
           ./scripts/feeds update -a 2>&1 | tee ../feeds-update.log
           rm -rf feeds/video/frameworks/qt5 feeds/video/frameworks/qt6 \
-                 feeds/luci/applications/luci-app-smartdns \
                  feeds/packages/net/mosdns feeds/packages/net/v2ray-geodata \
                  feeds/packages/net/ddns-go feeds/luci/applications/luci-app-ddns-go
           ./scripts/feeds update -i
@@ -183,7 +194,6 @@ jobs:
           rm -rf package/extra
           mkdir -p package/extra
           git clone --depth 1 --branch main   https://github.com/gdy666/luci-app-lucky.git        package/extra/lucky
-          git clone --depth 1 --branch master https://github.com/pymumu/luci-app-smartdns.git     package/extra/luci-app-smartdns
           git clone --depth 1 --branch v5     https://github.com/sbwml/luci-app-mosdns.git        package/extra/mosdns
           git clone --depth 1 --branch master https://github.com/sbwml/v2ray-geodata.git          package/extra/v2ray-geodata
           git clone --depth 1 --branch main   https://github.com/sirpdboy/luci-app-ddns-go.git    package/extra/ddns-go
@@ -249,28 +259,41 @@ jobs:
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
           fi
 
-      - name: Build firmware
+      - name: Build
         working-directory: openwrt
+        env:
+          BUILD_MODE: ${{ needs.lint.outputs.mode }}
         run: |
           BUILD_JOBS="$(($(nproc) * 2))"
-          make -j"${BUILD_JOBS}" || make -j1 V=s
+          if [ "${BUILD_MODE}" = "packages" ]; then
+            make package/compile -j"${BUILD_JOBS}" || make package/compile -j1 V=s
+            make package/index V=s
+          else
+            make -j"${BUILD_JOBS}" || make -j1 V=s
+          fi
           if [ "${{ inputs.enable_ccache }}" != "false" ] && [ -d .ccache ]; then
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
           fi
 
       - name: Package
+        env:
+          BUILD_MODE: ${{ needs.lint.outputs.mode }}
         run: |
-          mkdir -p firmware
           TARGET_DIR="openwrt/bin/targets/${{ matrix.target_dir }}"
-          cp "${TARGET_DIR}"/${{ matrix.image_glob }} firmware/
-          cp "${TARGET_DIR}/sha256sums" firmware/ || true
-          cp "${TARGET_DIR}/config.buildinfo" firmware/ || true
-          (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
-          ls -lh firmware/
+          if [ "${BUILD_MODE}" = "full" ]; then
+            mkdir -p firmware
+            cp "${TARGET_DIR}"/${{ matrix.image_glob }} firmware/
+            cp "${TARGET_DIR}/sha256sums" firmware/ || true
+            cp "${TARGET_DIR}/config.buildinfo" firmware/ || true
+            (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
+            ls -lh firmware/
+          fi
 
           REPO_DIR="repo/${{ matrix.profile }}"
-          mkdir -p "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages"
-          cp -a "${TARGET_DIR}/packages/." "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages/"
+          if [ -d "${TARGET_DIR}/packages" ]; then
+            mkdir -p "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages"
+            cp -a "${TARGET_DIR}/packages/." "${REPO_DIR}/targets/${{ matrix.target_dir }}/packages/"
+          fi
           mkdir -p "${REPO_DIR}/packages"
           cp -a openwrt/bin/packages/. "${REPO_DIR}/packages/"
           cp -f openwrt/public-key.pem "${REPO_DIR}/public-key.pem"
@@ -286,6 +309,7 @@ jobs:
           du -sh "${REPO_DIR}"
 
       - name: Upload firmware
+        if: needs.lint.outputs.mode == 'full'
         uses: actions/upload-artifact@v7
         with:
           name: openwrt-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
@@ -300,7 +324,7 @@ jobs:
           retention-days: 1
 
       - name: Release
-        if: inputs.upload_release != false
+        if: needs.lint.outputs.mode == 'full' && inputs.upload_release != false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: openwrt-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
@@ -315,7 +339,7 @@ jobs:
             firmware/config.buildinfo
 
       - name: Update latest
-        if: inputs.upload_release != false
+        if: needs.lint.outputs.mode == 'full' && inputs.upload_release != false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-${{ matrix.profile }}
@@ -380,7 +404,7 @@ jobs:
 
   publish-repo:
     name: Publish repo
-    needs: build
+    needs: [lint, build]
     runs-on: ubuntu-24.04
     steps:
       - name: Download repos
@@ -393,6 +417,7 @@ jobs:
       - name: Publish Pages
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_MODE: ${{ needs.lint.outputs.mode }}
         run: |
           mkdir -p pages
           if git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages >/dev/null 2>&1; then
@@ -404,8 +429,14 @@ jobs:
 
           for target in x86_64 r66s; do
             if [ -d "incoming/${target}" ]; then
-              rm -rf "pages/${target}"
-              cp -a "incoming/${target}" "pages/${target}"
+              if [ "${BUILD_MODE}" = "packages" ] && [ -d "pages/${target}/targets" ]; then
+                rm -rf "pages/${target}/packages"
+                cp -a "incoming/${target}/packages" "pages/${target}/packages"
+                cp -f "incoming/${target}/public-key.pem" "pages/${target}/public-key.pem"
+              else
+                rm -rf "pages/${target}"
+                cp -a "incoming/${target}" "pages/${target}"
+              fi
             fi
           done
           touch pages/.nojekyll
