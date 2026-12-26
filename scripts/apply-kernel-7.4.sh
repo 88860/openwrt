@@ -236,6 +236,7 @@ if [ "${TARGET_ARCH}" = "rockchip" ] && [ -f "./target/linux/rockchip/armv8/conf
     "!CONFIG_LEDS_TRIGGER_PANIC" \
     "!CONFIG_PHYLIB_LEDS" \
     "CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y" \
+    "CONFIG_ARM64_USE_LSE_ATOMICS=y" \
     "!CONFIG_CLK_RK3308" \
     "!CONFIG_CLK_RK3562" \
     "!CONFIG_ROCKCHIP_ERRATUM_3588001" \
