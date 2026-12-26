@@ -771,6 +771,24 @@ if [ -d "feeds/nikki/nikki" ]; then
   echo "[diy-part2] Pre-bundled Zashboard panel into files/etc/nikki/run/ui at compile time"
 fi
 
+NIKKI_INIT="feeds/nikki/nikki/files/uci-defaults/init.sh"
+if [ -f "${NIKKI_INIT}" ]; then
+  python3 - "${NIKKI_INIT}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+old_gen = "random=$(awk 'BEGIN{srand(); printf "%06d", int(rand() * 1000000)}')"
+new_gen = "random=$(dd if=/dev/urandom bs=512 count=1 2>/dev/null | tr -dc 'A-Za-z0-9_.*@!~-' | head -c 32)"
+if old_gen not in text:
+    raise SystemExit("Failed to find default api_secret generator in nikki init.sh")
+text = text.replace(old_gen, new_gen, 1)
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Upgraded Nikki first-boot api_secret to 32-char cryptographic random string")
+PYEOF
+fi
+
 # 3. 直接写入系统默认 /etc/sysctl.conf（OpenWrt 最后加载、最高优先级，不新建 99-*.conf）
 #    覆盖拨号主路由 / 旁路由 / 代理客户端（VLESS TCP + Hysteria2 QUIC/UDP）全场景
 mkdir -p files/etc
