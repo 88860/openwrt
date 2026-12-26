@@ -174,11 +174,25 @@ jobs:
                  feeds/packages/net/smartdns feeds/luci/applications/luci-app-smartdns \
                  feeds/packages/net/mosdns feeds/packages/net/v2ray-geodata \
                  feeds/packages/net/ddns-go feeds/luci/applications/luci-app-ddns-go
+          ./scripts/feeds update -i
           ./scripts/feeds install -a
           ./scripts/feeds install -a 2>&1 | tee ../feeds-install-verify.log
           if grep -E "WARNING:|ERROR:" ../feeds-update.log ../feeds-install-verify.log; then
             exit 1
           fi
+          rm -rf package/extra
+          mkdir -p package/extra
+          git clone --depth 1 --branch main   https://github.com/gdy666/luci-app-lucky.git        package/extra/lucky
+          git clone --depth 1 --branch master https://github.com/pymumu/openwrt-smartdns.git      package/extra/smartdns
+          git clone --depth 1 --branch master https://github.com/pymumu/luci-app-smartdns.git     package/extra/luci-app-smartdns
+          git clone --depth 1 --branch v5     https://github.com/sbwml/luci-app-mosdns.git        package/extra/mosdns
+          git clone --depth 1 --branch master https://github.com/sbwml/v2ray-geodata.git          package/extra/v2ray-geodata
+          git clone --depth 1 --branch main   https://github.com/sirpdboy/luci-app-ddns-go.git    package/extra/ddns-go
+          git clone --depth 1 --branch main   https://github.com/timsaya/openwrt-bandix.git       package/extra/openwrt-bandix
+          git clone --depth 1 --branch main   https://github.com/timsaya/luci-app-bandix.git      package/extra/luci-app-bandix
+          git clone --depth 1 --branch main   https://github.com/asvow/luci-app-tailscale.git     package/extra/luci-app-tailscale
+          git clone --depth 1 --branch main   https://github.com/sirpdboy/luci-app-taskplan.git   package/extra/luci-app-taskplan
+          git clone --depth 1 --branch main   https://github.com/chenmozhijin/luci-app-socat.git  package/extra/luci-app-socat
 
       - name: Kernel
         working-directory: openwrt
