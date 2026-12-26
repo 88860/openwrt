@@ -99,11 +99,6 @@ for item in backport-7.4 config-7.4 hack-7.4 kernel-7.4 pending-7.4; do
   fi
 done
 
-# 1a-fix. 移除 openwrt74 上游残缺的 737-06/07/10 phylink 补丁（缺少前置 737-01..05 导致
-#         drivers/net/phy/phylink.c 引用不存在的 pl->supported_interfaces 与未使用变量编译失败）
-rm -f   ./target/linux/generic/pending-7.4/737-06-net-phylink-*.patch   ./target/linux/generic/pending-7.4/737-07-net-phylink-*.patch   ./target/linux/generic/pending-7.4/737-10-net-phylink-*.patch
-echo "[kernel-7.4] Removed broken upstream openwrt74 737-06/07/10 phylink patches"
-
 # 1b. Generic 7.4 构建系统配套文件（仅内核编译与 kmod 打包所需）
 for mkfile in include/kernel.mk include/image.mk target/linux/generic/config-filter scripts/config-filter; do
   if [ -f "${SRC74}/${mkfile}" ]; then
