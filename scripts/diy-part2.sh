@@ -768,7 +768,42 @@ if [ -d "feeds/nikki/nikki" ]; then
   rm -rf files/etc/nikki/run/ui/*
   cp -a "${ZASH_TMP}/out/zashboard-gh-pages/." files/etc/nikki/run/ui/
   rm -rf "${ZASH_TMP}"
-  echo "[diy-part2] Pre-bundled Zashboard panel into files/etc/nikki/run/ui at compile time"
+  curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat"       -o files/etc/nikki/run/GeoSite.dat
+  curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip.dat"         -o files/etc/nikki/run/GeoIP.dat
+  curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/country.mmdb"      -o files/etc/nikki/run/country.mmdb
+  curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/GeoLite2-ASN.mmdb" -o files/etc/nikki/run/ASN.mmdb
+  echo "[diy-part2] Pre-bundled Zashboard & latest GeoSite/GeoIP/MMDB/ASN into files/etc/nikki/run"
+fi
+
+NIKKI_CONF="feeds/nikki/nikki/files/nikki.conf"
+if [ -f "${NIKKI_CONF}" ]; then
+  python3 - "${NIKKI_CONF}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+replacements = [
+    (
+        "\toption 'ipv6' '1'\n",
+        "\toption 'ipv6' '1'\n\toption 'unify_delay' '1'\n\toption 'tcp_concurrent' '1'\n",
+    ),
+    ("\toption 'dns_mode' 'fake-ip'\n", "\toption 'dns_mode' 'redir-host'\n"),
+    ("\toption 'fake_ip_range' '198.18.0.1/16'\n", ""),
+    ("\toption 'fake_ip_cache' '1'\n", "\toption 'fake_ip_cache' '0'\n"),
+    (
+        "\toption 'sniffer_sniff' '0'\n",
+        "\toption 'sniffer' '1'\n\toption 'sniffer_sniff_dns_mapping' '1'\n\toption 'sniffer_sniff_pure_ip' '1'\n\toption 'sniffer_sniff' '1'\n\toption 'geox_auto_update' '1'\n\toption 'geox_update_interval' '24'\n",
+    ),
+    ("\toption 'fake_ip_ping_hijack' '1'\n", "\toption 'fake_ip_ping_hijack' '0'\n"),
+]
+for old, new in replacements:
+    if old not in text:
+        raise SystemExit(f"Failed to find {old!r} in nikki.conf")
+    text = text.replace(old, new, 1)
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Baked Nikki defaults: redir-host, no Fake-IP, sniffer, unify_delay, tcp_concurrent, GeoX auto-update")
+PYEOF
 fi
 
 NIKKI_INIT="feeds/nikki/nikki/files/uci-defaults/init.sh"
