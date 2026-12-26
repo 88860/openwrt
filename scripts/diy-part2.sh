@@ -685,18 +685,24 @@ var lastCpuUsage = null;
         raise SystemExit("Failed to find fields array in 10_system.js")
     text = text.replace(fields_old, fields_prefix, 1)
 
-    load_avg_old = """\t\t\t\tsysteminfo.load[2] / 65535.0
+    load_avg_old = """\t\t\t_('Load Average'),     Array.isArray(systeminfo.load) ? '%.2f, %.2f, %.2f'.format(
+\t\t\t\tsysteminfo.load[0] / 65535.0,
+\t\t\t\tsysteminfo.load[1] / 65535.0,
+\t\t\t\tsysteminfo.load[2] / 65535.0
 \t\t\t) : null
 \t\t];"""
-    load_avg_new = """\t\t\t\tsysteminfo.load[2] / 65535.0
+    load_avg_new = """\t\t\t_('CPU Usage'),        cpuUsageStr,
+\t\t\t_('Load Average'),     Array.isArray(systeminfo.load) ? '%.2f, %.2f, %.2f'.format(
+\t\t\t\tsysteminfo.load[0] / 65535.0,
+\t\t\t\tsysteminfo.load[1] / 65535.0,
+\t\t\t\tsysteminfo.load[2] / 65535.0
 \t\t\t) : null,
-\t\t\t_('CPU Usage'),        cpuUsageStr,
 \t\t\t_('CPU Temperature'),  cpuTempStr
 \t\t];
 \t\tif (diskTempStr != null)
 \t\t\tfields.push(_('Disk Temperature'), diskTempStr);"""
     if load_avg_old not in text:
-        raise SystemExit("Failed to find Load Average closing in 10_system.js")
+        raise SystemExit("Failed to find Load Average block in 10_system.js")
     text = text.replace(load_avg_old, load_avg_new, 1)
 
     p.write_text(text, encoding="utf-8")
