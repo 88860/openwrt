@@ -84,9 +84,11 @@ from pathlib import Path
 p = Path(sys.argv[1])
 text = p.read_text(encoding="utf-8")
 text = text.replace("option cachesize\t1000", "option cachesize\t4096", 1)
+text = text.replace("\toption ra\tserver\n", "\toption ra\thybrid\n", 1)
 old_lan = "\toption dhcpv6\tserver\n"
 new_lan = (
-    "\toption dhcpv6\tserver\n"
+    "\toption dhcpv6\thybrid\n"
+    "\toption ndp\thybrid\n"
     "\toption ra_default\t0\n"
     "\toption ra_lifetime\t1800\n"
     "\toption dns_service\t1\n"
@@ -95,8 +97,38 @@ if "option ra_default" not in text:
     if old_lan not in text:
         raise SystemExit("Failed to find dhcp lan anchor in dhcp.conf")
     text = text.replace(old_lan, new_lan, 1)
+if "config dhcp wan6" not in text:
+    text = text.rstrip() + (
+        "\n\nconfig dhcp wan6\n"
+        "\toption interface\twan6\n"
+        "\toption ignore\t1\n"
+        "\toption master\t1\n"
+        "\toption ra\thybrid\n"
+        "\toption dhcpv6\thybrid\n"
+        "\toption ndp\thybrid\n"
+    )
 p.write_text(text, encoding="utf-8")
-print("[diy-part2] Baked dual-stack DNS & RA/DHCPv6 defaults into dhcp.conf")
+print("[diy-part2] Baked dual-stack DNS & native IPv6 hybrid (server/relay auto) into dhcp.conf")
+PYEOF
+fi
+
+ODHCPD_DEF="package/network/services/odhcpd/files/odhcpd.defaults"
+if [ -f "${ODHCPD_DEF}" ]; then
+  python3 - "${ODHCPD_DEF}" << 'PYEOF'
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+if "V6MODE=server" in text:
+    text = text.replace("V6MODE=server", "V6MODE=hybrid", 1)
+if "set dhcp.lan.ndp=" not in text:
+    anchor = "set dhcp.lan.ra=$V6MODE\n"
+    if anchor not in text:
+        raise SystemExit("Failed to find dhcp.lan.ra anchor in odhcpd.defaults")
+    text = text.replace(anchor, anchor + "set dhcp.lan.ndp=$V6MODE\n", 1)
+p.write_text(text, encoding="utf-8")
+print("[diy-part2] Patched odhcpd.defaults to preserve IPv6 hybrid mode on first boot")
 PYEOF
 fi
 
@@ -646,7 +678,7 @@ var lastCpuUsage = null;
 \t\t\t? sysmetrics.disks.map(function(d) {
 \t\t\t\treturn '%s: %.1f °C'.format(d.name, d.temp);
 \t\t\t}).join(', ')
-\t\t\t: '-';
+\t\t\t: null;
 
 \t\tvar fields = ["""
     if fields_old not in text:
@@ -659,9 +691,10 @@ var lastCpuUsage = null;
     load_avg_new = """\t\t\t\tsysteminfo.load[2] / 65535.0
 \t\t\t) : null,
 \t\t\t_('CPU Usage'),        cpuUsageStr,
-\t\t\t_('CPU Temperature'),  cpuTempStr,
-\t\t\t_('Disk Temperature'), diskTempStr
-\t\t];"""
+\t\t\t_('CPU Temperature'),  cpuTempStr
+\t\t];
+\t\tif (diskTempStr != null)
+\t\t\tfields.push(_('Disk Temperature'), diskTempStr);"""
     if load_avg_old not in text:
         raise SystemExit("Failed to find Load Average closing in 10_system.js")
     text = text.replace(load_avg_old, load_avg_new, 1)
