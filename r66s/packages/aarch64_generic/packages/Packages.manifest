@@ -159,6 +159,32 @@ Architecture: aarch64_generic
 Installed-Size: 83615
 Description: Conntrack is a userspace command line program targeted at system administrators. It enables them to view and manage the in-kernel connection tracking state table.
 
+Package: coreutils
+Version: 9.12-r1
+Depends: libc
+Provides: coreutils-any
+Source: feeds/packages/utils/coreutils
+License: GPL-3.0-or-later
+Section: utils
+URL: https://www.gnu.org/software/coreutils/
+CPE-ID: cpe:/a:gnu:coreutils
+Architecture: aarch64_generic
+Installed-Size: 1
+Description: Full versions of standard GNU utilities. If an equivalent Busybox applet is available, you should consider compiling that instead as Busybox applets are usually smaller, at the expense of reduced functionality.
+
+Package: coreutils-timeout
+Version: 9.12-r1
+Depends: coreutils, libc, librt
+Provides: coreutils-timeout-any
+Source: feeds/packages/utils/coreutils
+License: GPL-3.0-or-later
+Section: utils
+URL: https://www.gnu.org/software/coreutils/
+CPE-ID: cpe:/a:gnu:coreutils
+Architecture: aarch64_generic
+Installed-Size: 70296
+Description: Full version of standard GNU timeout utility.
+
 Package: curl
 Version: 8.24.0-r1
 Depends: libc, libcurl4
@@ -210,6 +236,19 @@ Maintainer: Álvaro Fernández Rojas <noltari@gmail.com>
 Architecture: aarch64_generic
 Installed-Size: 168561
 Description: The dosfstools package includes the mkfs.fat and fsck.fat utilities, which respectively make and check MS-DOS FAT filesystems.
+
+Package: drill
+Version: 1.9.2-r1
+Depends: libc, libldns, libopenssl3
+Provides: drill-any
+Source: feeds/packages/libs/ldns
+License: BSD-3-Clause
+Section: net
+URL: https://www.nlnetlabs.nl/projects/ldns/about/
+CPE-ID: cpe:/a:nlnetlabs:ldns
+Architecture: aarch64_generic
+Installed-Size: 69594
+Description: ldns includes the drill tool, which is much like dig from BIND. It was designed with DNSSEC in mind and should be a useful debugging/query tool for DNSSEC.
 
 Package: etherwake
 Version: 1.09-r5
@@ -550,6 +589,19 @@ Maintainer: Rosen Penev <rosenp@gmail.com>
 Architecture: aarch64_generic
 Installed-Size: 507977
 Description: libjpeg-turbo is a speed focused fork of libjpeg.
+
+Package: libldns
+Version: 1.9.2-r1
+Depends: libc, libopenssl3
+Provides: libldns-any
+Source: feeds/packages/libs/ldns
+License: BSD-3-Clause
+Section: libs
+URL: https://www.nlnetlabs.nl/projects/ldns/about/
+CPE-ID: cpe:/a:nlnetlabs:ldns
+Architecture: aarch64_generic
+Installed-Size: 463163
+Description: The goal of ldns is to simplify DNS programming, it supports recent RFCs like the DNSSEC documents, and allows developers to easily create software conforming to current RFCs, and experimental software for current Internet Drafts.
 
 Package: libminiupnpc
 Version: 2.3.3-r1
@@ -1055,20 +1107,6 @@ Maintainer: Nick Peng <pymumu@gmail.com>
 Architecture: aarch64_generic
 Installed-Size: 648403
 Description: SmartDNS is a local DNS server which accepts DNS query requests from local network clients, gets DNS query results from multiple upstream DNS servers concurrently, and returns the fastest IP to clients. Unlike dnsmasq's all-servers, smartdns returns the fastest IP, and encrypt DNS queries with DoT or DoH.
-
-Package: smartmontools
-Version: 7.5-r1
-Depends: libc, libstdcpp6
-Provides: smartmontools-any
-Source: feeds/packages/utils/smartmontools
-License: GPL-2.0-or-later
-Section: utils
-URL: https://www.smartmontools.org/
-CPE-ID: cpe:/a:smartmontools:smartmontools
-Maintainer: Maxim Storchak <m.storchak@gmail.com>
-Architecture: aarch64_generic
-Installed-Size: 746582
-Description: smartmontools contains utility programs (smartctl) to control/monitor storage systems using the Self-Monitoring, Analysis and Reporting Technology System (S.M.A.R.T.) built into most modern ATA and SCSI disks. It is derived from smartsuite.
 
 Package: socat
 Version: 1.8.1.3-r1

@@ -112,6 +112,19 @@ Architecture: aarch64_generic
 Installed-Size: 255467
 Description: This package provides an nftables-based implementation of the UCI firewall sharing the same configuration format.
 
+Package: flock
+Version: 2.42.4-r1
+Depends: libc, librt
+Provides: flock-any
+Source: feeds/base/utils/util-linux
+License: MIT
+Section: utils
+URL: https://www.kernel.org/pub/linux/utils/util-linux/
+CPE-ID: cpe:/a:kernel:util-linux
+Architecture: aarch64_generic
+Installed-Size: 32949
+Description: manages flock locks from within shell scripts or the command line
+
 Package: geo2txt
 Version: 1.0.1-r1
 Depends: libc
@@ -982,6 +995,17 @@ Architecture: all
 Installed-Size: 27923
 Description: Scheduled tasks and startup tasks management. Includes restart, shutdown, network restart, memory release, system cleaning, and custom scripts.
 
+Package: luci-i18n-argon-config-zh-cn
+Version: 3.2.3-r20261222
+Depends: libc, luci-theme-argon
+Provides: luci-i18n-argon-config-zh-cn-any
+Source: feeds/base/extra/luci-theme-argon
+License: Apache-2.0 MIT
+Section: luci
+Architecture: all
+Installed-Size: 6575
+Description: Translation for luci-theme-argon - 简体中文 (Simplified Chinese)
+
 Package: luci-i18n-bandix-zh-cn
 Version: 26.300.03255~108369b-r5
 Depends: libc, luci-app-bandix
@@ -1058,6 +1082,19 @@ Maintainer: sirpdboy
 Architecture: all
 Installed-Size: 4091
 Description: Translation for luci-app-taskplan - 简体中文 (Simplified Chinese)
+
+Package: luci-theme-argon
+Version: 3.2.3-r20261222
+Depends: ca-bundle, coreutils, coreutils-timeout, flock, jsonfilter, libc, luci-base, uclient-fetch, ucode-mod-math, wget-ssl
+Provides: luci-theme-argon-any
+Source: feeds/base/extra/luci-theme-argon
+License: Apache-2.0 MIT
+Section: luci
+URL: https://github.com/openwrt/luci
+Maintainer: OpenWrt LuCI community
+Architecture: all
+Installed-Size: 689414
+Description: Argon Theme
 
 Package: lucky
 Version: 3.5.0-r1
@@ -1568,7 +1605,7 @@ Installed-Size: 20467
 Description: OpenWrt signature verification utility
 
 Package: v2ray-geoip
-Version: 2026.12.26-r1
+Version: 2026.12.27-r1
 Depends: libc
 Provides: v2ray-geoip-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1581,7 +1618,7 @@ Installed-Size: 288151
 Description: GeoIP List for V2Ray
 
 Package: v2ray-geosite
-Version: 2026.12.26-r1
+Version: 2026.12.27-r1
 Depends: libc
 Provides: v2ray-geosite-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1590,7 +1627,7 @@ Section: net
 URL: https://www.v2fly.org
 Maintainer: sbwml <admin@cooluc.com>
 Architecture: all
-Installed-Size: 12633920
+Installed-Size: 12644995
 Description: Geosite List for V2Ray
 
 Package: wireguard-tools

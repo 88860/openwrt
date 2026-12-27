@@ -186,6 +186,32 @@ Architecture: x86_64
 Installed-Size: 99252613
 Description: An industry-standard container runtime with an emphasis on simplicity, robustness and portability.
 
+Package: coreutils
+Version: 9.12-r1
+Depends: libc
+Provides: coreutils-any
+Source: feeds/packages/utils/coreutils
+License: GPL-3.0-or-later
+Section: utils
+URL: https://www.gnu.org/software/coreutils/
+CPE-ID: cpe:/a:gnu:coreutils
+Architecture: x86_64
+Installed-Size: 1
+Description: Full versions of standard GNU utilities. If an equivalent Busybox applet is available, you should consider compiling that instead as Busybox applets are usually smaller, at the expense of reduced functionality.
+
+Package: coreutils-timeout
+Version: 9.12-r1
+Depends: coreutils, libc, librt
+Provides: coreutils-timeout-any
+Source: feeds/packages/utils/coreutils
+License: GPL-3.0-or-later
+Section: utils
+URL: https://www.gnu.org/software/coreutils/
+CPE-ID: cpe:/a:gnu:coreutils
+Architecture: x86_64
+Installed-Size: 86712
+Description: Full version of standard GNU timeout utility.
+
 Package: curl
 Version: 8.24.0-r1
 Depends: libc, libcurl4
@@ -277,6 +303,19 @@ Maintainer: Álvaro Fernández Rojas <noltari@gmail.com>
 Architecture: x86_64
 Installed-Size: 180869
 Description: The dosfstools package includes the mkfs.fat and fsck.fat utilities, which respectively make and check MS-DOS FAT filesystems.
+
+Package: drill
+Version: 1.9.2-r1
+Depends: libc, libldns, libopenssl3
+Provides: drill-any
+Source: feeds/packages/libs/ldns
+License: BSD-3-Clause
+Section: net
+URL: https://www.nlnetlabs.nl/projects/ldns/about/
+CPE-ID: cpe:/a:nlnetlabs:ldns
+Architecture: x86_64
+Installed-Size: 63930
+Description: ldns includes the drill tool, which is much like dig from BIND. It was designed with DNSSEC in mind and should be a useful debugging/query tool for DNSSEC.
 
 Package: etherwake
 Version: 1.09-r5
@@ -630,6 +669,19 @@ Maintainer: Rosen Penev <rosenp@gmail.com>
 Architecture: x86_64
 Installed-Size: 684105
 Description: libjpeg-turbo is a speed focused fork of libjpeg.
+
+Package: libldns
+Version: 1.9.2-r1
+Depends: libc, libopenssl3
+Provides: libldns-any
+Source: feeds/packages/libs/ldns
+License: BSD-3-Clause
+Section: libs
+URL: https://www.nlnetlabs.nl/projects/ldns/about/
+CPE-ID: cpe:/a:nlnetlabs:ldns
+Architecture: x86_64
+Installed-Size: 426171
+Description: The goal of ldns is to simplify DNS programming, it supports recent RFCs like the DNSSEC documents, and allows developers to easily create software conforming to current RFCs, and experimental software for current Internet Drafts.
 
 Package: liblzo2
 Version: 2.10-r5

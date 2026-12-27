@@ -43,6 +43,6 @@ Section: net
 URL: https://github.com/nikkinikki-org
 Maintainer: Joseph Mory <morytyann@gmail.com>
 Architecture: x86_64
-Installed-Size: 281595
+Installed-Size: 281806
 Description: Transparent Proxy with Mihomo on OpenWrt.
 

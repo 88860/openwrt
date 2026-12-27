@@ -2,7 +2,7 @@
   "version": 2,
   "architecture": "aarch64_generic",
   "packages": {
-    "base-files": "1~5eea56c",
+    "base-files": "1~1e70056",
     "block-mount": "2026.11.28~b5f65a44-r1",
     "dropbear": "2026.95-r2",
     "fstools": "2026.11.28~b5f65a44-r1",
