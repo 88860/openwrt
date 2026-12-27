@@ -228,6 +228,7 @@ jobs:
           if grep -iE "warning:|error:|recursive dependency|override|not found" ../defconfig.log; then
             exit 1
           fi
+          grep -q 'CONFIG_VERSION_REPO="https://88860.github.io/openwrt/${{ matrix.profile }}"' .config
 
       - name: Download
         working-directory: openwrt
