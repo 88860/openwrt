@@ -7,7 +7,7 @@ License: GPL-2.0
 Section: base
 URL: https://openwrt.org/
 Architecture: aarch64_generic
-Installed-Size: 182131
+Installed-Size: 182110
 Description: This package contains a base filesystem and system scripts for OpenWrt.
 
 Package: block-mount
