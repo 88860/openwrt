@@ -106,6 +106,13 @@ if "config dhcp wan6" not in text:
         "\toption ra\thybrid\n"
         "\toption dhcpv6\thybrid\n"
         "\toption ndp\thybrid\n"
+        "\nconfig dhcp wan_6\n"
+        "\toption interface\twan_6\n"
+        "\toption ignore\t1\n"
+        "\toption master\t1\n"
+        "\toption ra\thybrid\n"
+        "\toption dhcpv6\thybrid\n"
+        "\toption ndp\thybrid\n"
     )
 p.write_text(text, encoding="utf-8")
 print("[diy-part2] Baked dual-stack DNS & native IPv6 hybrid (server/relay auto) into dhcp.conf")
@@ -130,6 +137,46 @@ if "set dhcp.lan.ndp=" not in text:
 p.write_text(text, encoding="utf-8")
 print("[diy-part2] Patched odhcpd.defaults to preserve IPv6 hybrid mode on first boot")
 PYEOF
+fi
+
+ODHCPD_PATCH_DIR="package/network/services/odhcpd/patches"
+if [ -d "package/network/services/odhcpd" ]; then
+  mkdir -p "${ODHCPD_PATCH_DIR}"
+  cat << 'ODHCPD_PATCH_EOF' > "${ODHCPD_PATCH_DIR}/900-relay-rewrite-dns-when-dns-service-enabled.patch"
+From: OpenWrt Custom <noreply@openwrt.org>
+Subject: [PATCH] relay: rewrite relayed RA/DHCPv6 DNS to local interface when dns_service is enabled
+
+In RA/DHCPv6 relay (and hybrid-without-PD) mode, upstream routers often
+advertise their WAN-side link-local address (fe80::/10) as RDNSS/DNS, which is
+unreachable from LAN clients across L2 boundaries (openwrt/odhcpd#218).
+When dns_service=1 is enabled on the downstream interface, rewrite relayed
+DNS entries to the local interface IPv6 address (or configured list dns),
+matching server-mode behavior.
+
+--- a/src/router.c
++++ b/src/router.c
+@@ -1359,7 +1359,7 @@ static void forward_router_advertisement(const struct interface *iface, uint8_t
+ 		}
+ 
+ 		/* If we have to rewrite DNS entries */
+-		if (c->always_rewrite_dns && dns_addrs6 && dns_addrs6_cnt > 0) {
++		if ((c->always_rewrite_dns || c->dns_service) && dns_addrs6 && dns_addrs6_cnt > 0) {
+ 			const struct in6_addr *rewrite = c->dns_addrs6;
+ 			struct in6_addr addr;
+ 			size_t rewrite_cnt = c->dns_addrs6_cnt;
+--- a/src/dhcpv6.c
++++ b/src/dhcpv6.c
+@@ -966,7 +966,7 @@ static void relay_client_response(uint8_t *buf, size_t len,
+ 	}
+ 
+ 	/* Rewrite DNS servers if requested */
+-	if (iface->always_rewrite_dns && dns_addrs6 && dns_addrs6_cnt > 0) {
++	if ((iface->always_rewrite_dns || iface->dns_service) && dns_addrs6 && dns_addrs6_cnt > 0) {
+ 		if (is_authenticated)
+ 			return; /* Impossible to rewrite */
+ 
+ODHCPD_PATCH_EOF
+  echo "[diy-part2] Added odhcpd patch to rewrite relayed RA/DHCPv6 DNS when dns_service=1"
 fi
 
 LUCI_CFG="feeds/luci/modules/luci-base/root/etc/config/luci"
