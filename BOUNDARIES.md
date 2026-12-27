@@ -11,7 +11,7 @@
    - 第三方可选插件仅收录 GitHub 活跃维护的纯 JS（LuCI2）仓库，严禁引入多年停更插件、Lua 旧界面插件或 `luci-compat` 依赖。
 2. **构建与发版分离**：
    - **每日定时构建（`schedule`，UTC `20:00`）**：强制以 `packages` 模式执行，仅运行 `make package/compile` + `make package/index`，不打包固件镜像、不上传固件 Artifact、不创建或覆盖 GitHub Releases。
-   - **手动触发（`workflow_dispatch`）**：默认 `mode=full`（完整编译固件 + 发布双端合并 Release + 更新 `latest` + 全量刷新软件源），也支持手动选 `mode=packages` 单独刷软件源。
+   - **手动触发（`workflow_dispatch`）**：默认 `mode=full`（完整编译固件 + 发布双端合并 Release + 更新 `latest` + 自动清理旧 Release/Tag + 全量刷新软件源），也支持手动选 `mode=packages` 单独刷软件源。
    - 每日 `packages` 模式更新 GitHub Pages 时，**仅覆盖 `packages/`（用户态系统包与插件）与 `public-key.pem`，严格保留既有 `targets/`（`kmod-*` 内核模块）不动**，确保已刷入固件的路由器在装内核模块时不发生 `vermagic` 冲突，同时用户态系统包与插件可随时通过 `apk upgrade` 升级。
 
 ## 2. 目标架构与硬件严格隔离
@@ -80,5 +80,5 @@
    - `Toolchain`：`make target/linux/prepare` 内核补丁必须 0-fuzz、0-reject。
    - `Build kernel`：`make kernel_oldconfig` 不允许出现 `warning: symbol value .* invalid for`。
 2. **运行期零报错标准**：刷机启动后的 `dmesg` 与 `logread` 应无缺失固件文件、无效 sysctl 键、废弃配置项、签名错误、软件源 404 或异常崩溃服务。
-3. **缓存与速度**：统一缓存命名规范（`cache-shared-dl-<sha>`、`cache-<target>-toolchain-<hash>`、`cache-<target>-ccache-<sha>-<run_id>`）；双端共享 `dl`（保存前自动去重旧内核源码包）、`toolchain` 精确命中时刷新 stamp 免重编、`ccache` 强制 `ccache -M 1G -c` 控容；每次构建结束自动运行 `prune-caches` 仅保留每类最新 1 份并清理过期/旧命名缓存，稳态控制在 ~5 GB（远低于 10 GB 上限）；使用 `sudo rm -rf` 快速释放构建机磁盘空间。
+3. **缓存与速度**：统一缓存命名规范（`cache-shared-dl-<sha>`、`cache-<target>-toolchain-<hash>`、`cache-<target>-ccache-<sha>-<run_id>`）；双端共享 `dl`（保存前自动去重旧内核源码包）、`toolchain` 精确命中时刷新 stamp 免重编、`ccache` 强制 `ccache -M 1G -c` 控容；每次构建结束自动运行 `prune-caches` 仅保留每类最新 1 份并清理过期/旧命名缓存，同时自动清理历史已完成的 Actions 构建记录，稳态控制在 ~5 GB（远低于 10 GB 上限）；使用 `sudo rm -rf` 快速释放构建机磁盘空间。
 4. **命名与文档风格**：工作流、Job 与 Step 名称保持简短直白（1–2 个词，不加括号备注）；文件名、工作流与文档标题不写死内核具体版本号；文档简洁客观，不堆砌套话。

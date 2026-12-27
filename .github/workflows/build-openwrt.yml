@@ -449,6 +449,41 @@ jobs:
             release-assets/SHA256SUMS.txt
             release-assets/*-config.buildinfo
 
+      - name: Prune old releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEEP_TAG: openwrt-${{ steps.meta.outputs.build_date }}-${{ steps.meta.outputs.openwrt_sha }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, subprocess
+
+          repo = os.environ["REPO"]
+          keep = {os.environ["KEEP_TAG"], "latest"}
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/releases?per_page=100", "--jq", ".[]"],
+              text=True,
+          ).strip()
+          releases = [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+          for r in releases:
+              tag = r.get("tag_name", "")
+              rid = r["id"]
+              if tag in keep:
+                  print(f"KEEP   release | {tag}")
+                  continue
+              print(f"DELETE release | {tag} (id={rid})")
+              subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"],
+                  check=False,
+              )
+              subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{tag}"],
+                  check=False,
+              )
+          PYEOF
+
   publish-repo:
     name: Publish repo
     needs: [lint, build]
@@ -558,4 +593,36 @@ jobs:
           for c in kept:
               sz_mb = c["size_in_bytes"] / 1024 / 1024
               print(f"  KEEP {sz_mb:7.1f} MB | {c['key']}")
+          PYEOF
+
+      - name: Prune old workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, subprocess
+
+          repo = os.environ["REPO"]
+          current_id = int(os.environ["CURRENT_RUN_ID"])
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/actions/runs?per_page=100", "--jq", ".workflow_runs[]"],
+              text=True,
+          ).strip()
+          runs = [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+          deleted = 0
+          for r in runs:
+              rid = r["id"]
+              if rid == current_id or r.get("status") != "completed":
+                  continue
+              res = subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/runs/{rid}"],
+                  check=False,
+              )
+              if res.returncode == 0:
+                  deleted += 1
+          print(f"Deleted {deleted} old workflow runs (kept current run {current_id}).")
           PYEOF
