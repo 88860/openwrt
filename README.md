@@ -20,7 +20,7 @@
 ## 构建方式
 
 - **手动构建固件**：`Actions` → **OpenWrt** → **Run workflow**
-  - `mode=full`（默认）：编译双端固件镜像与全部软件包，发布 dated Release、更新 `latest-<target>`，并全量同步 GitHub Pages 软件源（含 `targets/` 内核模块）。
+  - `mode=full`（默认）：编译双端固件镜像与全部软件包，发布双端合并 Release（同页包含 `x86_64` 与 `r66s`）、更新 `latest` 标签，并全量同步 GitHub Pages 软件源（含 `targets/` 内核模块）。
   - `mode=packages`：仅编译软件包并刷新 GitHub Pages 用户态包目录，保留现有内核模块不动。
 - **每日自动更新包**：每天 UTC `20:00`（北京时间 `04:00`）自动以 `packages` 模式同步上游最新源码并更新自有软件源，不生成固件镜像、不创建 Release。路由器内可直接在「系统 → 软件包」升级系统包与插件。
 

@@ -289,9 +289,8 @@ jobs:
           if [ "${BUILD_MODE}" = "full" ]; then
             mkdir -p firmware
             cp "${TARGET_DIR}"/${{ matrix.image_glob }} firmware/
-            cp "${TARGET_DIR}/sha256sums" firmware/ || true
-            cp "${TARGET_DIR}/config.buildinfo" firmware/ || true
-            (cd firmware && sha256sum *.img.gz > SHA256SUMS.txt)
+            cp "${TARGET_DIR}/config.buildinfo" "firmware/${{ matrix.profile }}-config.buildinfo" || true
+            printf 'TARGET=%s\nBUILD_DATE=%s\nOPENWRT_SHA=%s\nKERNEL_VER=%s\n'               "${{ matrix.profile }}" "${BUILD_DATE}" "${OPENWRT_SHA}" "${KERNEL_VER}"               > "firmware/meta-${{ matrix.profile }}.env"
             ls -lh firmware/
           fi
 
@@ -318,7 +317,7 @@ jobs:
         if: needs.lint.outputs.mode == 'full'
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
+          name: firmware-${{ matrix.profile }}
           path: firmware/
           retention-days: 14
 
@@ -328,38 +327,6 @@ jobs:
           name: repo-${{ matrix.profile }}
           path: repo/
           retention-days: 1
-
-      - name: Release
-        if: needs.lint.outputs.mode == 'full' && inputs.upload_release != false
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: openwrt-${{ matrix.profile }}-${{ env.BUILD_DATE }}-${{ env.OPENWRT_SHA }}
-          name: OpenWrt ${{ matrix.profile }} ${{ env.BUILD_DATE }}
-          body: |
-            - Target: `${{ matrix.profile }}`
-            - OpenWrt: `main` (`${{ env.OPENWRT_SHA }}`)
-            - Linux: `${{ env.KERNEL_VER }}`
-          files: |
-            firmware/*.img.gz
-            firmware/SHA256SUMS.txt
-            firmware/config.buildinfo
-
-      - name: Update latest
-        if: needs.lint.outputs.mode == 'full' && inputs.upload_release != false
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: latest-${{ matrix.profile }}
-          name: OpenWrt ${{ matrix.profile }} latest
-          make_latest: "false"
-          body: |
-            - Target: `${{ matrix.profile }}`
-            - Build: `${{ env.BUILD_DATE }}`
-            - OpenWrt: `main` (`${{ env.OPENWRT_SHA }}`)
-            - Linux: `${{ env.KERNEL_VER }}`
-          files: |
-            firmware/*.img.gz
-            firmware/SHA256SUMS.txt
-            firmware/config.buildinfo
 
       - name: Check cache
         id: cache-ready
@@ -413,6 +380,73 @@ jobs:
         with:
           path: openwrt/.ccache
           key: ${{ steps.cache-ccache.outputs.cache-primary-key }}
+
+  publish-release:
+    name: Publish release
+    needs: [lint, build]
+    if: needs.lint.outputs.mode == 'full' && inputs.upload_release != false
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download firmware
+        uses: actions/download-artifact@v7
+        with:
+          pattern: firmware-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Prepare release metadata
+        id: meta
+        run: |
+          TARGETS=""
+          BUILD_DATE=""
+          OPENWRT_SHA=""
+          KERNEL_VER=""
+          for f in release-assets/meta-*.env; do
+            [ -f "$f" ] || continue
+            # shellcheck disable=SC1090
+            source "$f"
+            TARGETS="${TARGETS:+${TARGETS}, }${TARGET}"
+          done
+          rm -f release-assets/meta-*.env
+          (cd release-assets && sha256sum *.img.gz > SHA256SUMS.txt)
+          ls -lh release-assets/
+          {
+            echo "targets=${TARGETS}"
+            echo "build_date=${BUILD_DATE}"
+            echo "openwrt_sha=${OPENWRT_SHA}"
+            echo "kernel_ver=${KERNEL_VER}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: openwrt-${{ steps.meta.outputs.build_date }}-${{ steps.meta.outputs.openwrt_sha }}
+          name: OpenWrt ${{ steps.meta.outputs.build_date }}
+          make_latest: "true"
+          body: |
+            - Targets: `${{ steps.meta.outputs.targets }}`
+            - OpenWrt: `main` (`${{ steps.meta.outputs.openwrt_sha }}`)
+            - Linux: `${{ steps.meta.outputs.kernel_ver }}`
+          files: |
+            release-assets/*.img.gz
+            release-assets/SHA256SUMS.txt
+            release-assets/*-config.buildinfo
+
+      - name: Update latest
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: OpenWrt latest
+          make_latest: "false"
+          body: |
+            - Targets: `${{ steps.meta.outputs.targets }}`
+            - Build: `${{ steps.meta.outputs.build_date }}`
+            - OpenWrt: `main` (`${{ steps.meta.outputs.openwrt_sha }}`)
+            - Linux: `${{ steps.meta.outputs.kernel_ver }}`
+          files: |
+            release-assets/*.img.gz
+            release-assets/SHA256SUMS.txt
+            release-assets/*-config.buildinfo
 
   publish-repo:
     name: Publish repo
