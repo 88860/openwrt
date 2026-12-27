@@ -41,6 +41,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write
 
 jobs:
   lint:
@@ -150,9 +151,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
-          key: openwrt-dl-v2-${{ env.OPENWRT_SHA }}
+          key: cache-shared-dl-${{ env.OPENWRT_SHA }}
           restore-keys: |
-            openwrt-dl-v2-
+            cache-shared-dl-
 
       - name: Restore toolchain
         id: cache-toolchain
@@ -162,9 +163,9 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-${{ matrix.profile }}-toolchain-${{ env.TOOLCHAIN_HASH }}
+          key: cache-${{ matrix.profile }}-toolchain-${{ env.TOOLCHAIN_HASH }}
           restore-keys: |
-            openwrt-${{ matrix.profile }}-toolchain-
+            cache-${{ matrix.profile }}-toolchain-
 
       - name: Restore ccache
         id: cache-ccache
@@ -172,9 +173,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: openwrt/.ccache
-          key: openwrt-${{ matrix.profile }}-ccache-${{ github.sha }}-${{ github.run_id }}
+          key: cache-${{ matrix.profile }}-ccache-${{ env.OPENWRT_SHA }}-${{ github.run_id }}
           restore-keys: |
-            openwrt-${{ matrix.profile }}-ccache-
+            cache-${{ matrix.profile }}-ccache-
 
       - name: Feeds
         working-directory: openwrt
@@ -366,6 +367,10 @@ jobs:
         run: |
           if [ -d openwrt/dl ]; then
             find openwrt/dl -maxdepth 1 -type f -size -1024c -delete || true
+            mapfile -t kernel_tarballs < <(ls -1t openwrt/dl/linux-*.tar.xz 2>/dev/null || true)
+            if [ "${#kernel_tarballs[@]}" -gt 1 ]; then
+              rm -f "${kernel_tarballs[@]:1}"
+            fi
           fi
           if [ -d openwrt/dl ] && [ -n "$(find openwrt/dl -mindepth 1 -print -quit 2>/dev/null)" ]; then
             echo "dl=true" >> "$GITHUB_OUTPUT"
@@ -378,6 +383,7 @@ jobs:
             echo "toolchain=false" >> "$GITHUB_OUTPUT"
           fi
           if [ -d openwrt/.ccache ] && [ -n "$(find openwrt/.ccache -mindepth 1 -print -quit 2>/dev/null)" ]; then
+            CCACHE_DIR="$PWD/openwrt/.ccache" ccache -M "${CCACHE_MAXSIZE}" -c || true
             echo "ccache=true" >> "$GITHUB_OUTPUT"
           else
             echo "ccache=false" >> "$GITHUB_OUTPUT"
@@ -455,3 +461,66 @@ jobs:
             git commit -m "Update package repo"
             git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:gh-pages
           fi
+
+  prune-caches:
+    name: Prune caches
+    needs: [lint, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prune obsolete caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, subprocess
+
+          repo = os.environ["REPO"]
+          prefixes = (
+              "cache-shared-dl-",
+              "cache-x86_64-toolchain-",
+              "cache-r66s-toolchain-",
+              "cache-x86_64-ccache-",
+              "cache-r66s-ccache-",
+          )
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/actions/caches?per_page=100", "--jq", ".actions_caches[]"],
+              text=True,
+          ).strip()
+          caches = [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+          groups = {p: [] for p in prefixes}
+          to_delete = []
+          for c in caches:
+              key = c.get("key", "")
+              matched = next((p for p in prefixes if key.startswith(p)), None)
+              if matched:
+                  groups[matched].append(c)
+              else:
+                  to_delete.append((c, "legacy"))
+
+          kept = []
+          for p, items in groups.items():
+              items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+              if items:
+                  kept.append(items[0])
+                  for old in items[1:]:
+                      to_delete.append((old, "superseded"))
+
+          for c, reason in to_delete:
+              cid = c["id"]
+              sz_mb = c["size_in_bytes"] / 1024 / 1024
+              print(f"DELETE [{reason}] {sz_mb:7.1f} MB | {c['key']}")
+              subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cid}"],
+                  check=False,
+              )
+
+          total_gb = sum(c["size_in_bytes"] for c in kept) / 1024 / 1024 / 1024
+          print(f"\nKept {len(kept)} caches ({total_gb:.2f} GB total):")
+          for c in kept:
+              sz_mb = c["size_in_bytes"] / 1024 / 1024
+              print(f"  KEEP {sz_mb:7.1f} MB | {c['key']}")
+          PYEOF
