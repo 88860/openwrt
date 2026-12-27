@@ -150,9 +150,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: openwrt/dl
-          key: openwrt-dl-${{ env.OPENWRT_SHA }}
+          key: openwrt-dl-v2-${{ env.OPENWRT_SHA }}
           restore-keys: |
-            openwrt-dl-
+            openwrt-dl-v2-
 
       - name: Restore toolchain
         id: cache-toolchain
@@ -232,7 +232,7 @@ jobs:
         working-directory: openwrt
         run: |
           make download -j"$(($(nproc) * 4))"
-          find dl -size -1024c -exec ls -l {} \; -delete
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \; -delete
 
       - name: Toolchain
         working-directory: openwrt
@@ -365,7 +365,7 @@ jobs:
         if: always()
         run: |
           if [ -d openwrt/dl ]; then
-            find openwrt/dl -type f -size -1024c -delete || true
+            find openwrt/dl -maxdepth 1 -type f -size -1024c -delete || true
           fi
           if [ -d openwrt/dl ] && [ -n "$(find openwrt/dl -mindepth 1 -print -quit 2>/dev/null)" ]; then
             echo "dl=true" >> "$GITHUB_OUTPUT"
