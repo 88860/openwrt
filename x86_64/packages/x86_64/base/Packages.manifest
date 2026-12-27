@@ -73,7 +73,7 @@ Installed-Size: 187261
 Description: System CA certificates
 
 Package: ddns-go
-Version: 6.17.1-r1
+Version: 6.17.8-r1
 Depends: ca-bundle, libc
 Provides: ddns-go-any
 Source: feeds/base/extra/ddns-go/ddns-go
@@ -82,7 +82,7 @@ Section: net
 URL: https://github.com/jeessy2/ddns-go
 Maintainer: sirpdboy <herboy2008@gmail.com>
 Architecture: x86_64
-Installed-Size: 12454957
+Installed-Size: 12495789
 Description: A simple and easy-to-use IP binding domain name tool that supports IPV4 and IPV6.
 
 Package: dnsmasq-full
@@ -95,7 +95,7 @@ Section: net
 URL: http://www.thekelleys.org.uk/dnsmasq/
 CPE-ID: cpe:/a:thekelleys:dnsmasq
 Architecture: x86_64
-Installed-Size: 562010
+Installed-Size: 562146
 Description: It is intended to provide coupled DNS and DHCP service to a LAN. This is a fully configurable variant with DHCPv4, DHCPv6, DNSSEC, Authoritative DNS and nftset, Conntrack support & NO_ID enabled by default.
 
 Package: e2fsprogs
@@ -1057,14 +1057,14 @@ Installed-Size: 21947
 Description: Translation for luci-app-bandix - 简体中文 (Simplified Chinese)
 
 Package: luci-i18n-ddns-go-zh-cn
-Version: 26.174.43440~7092e6d
+Version: 26.361.10011~f3f42f9
 Depends: libc, luci-app-ddns-go
 Provides: luci-i18n-ddns-go-zh-cn-any
 Source: feeds/base/extra/ddns-go/luci-app-ddns-go
 Section: luci
 Maintainer: sirpdboy <herboy2008@gmail.com>
 Architecture: all
-Installed-Size: 2581
+Installed-Size: 2605
 Description: Translation for luci-app-ddns-go - 简体中文 (Simplified Chinese)
 
 Package: luci-i18n-lucky-zh-cn
