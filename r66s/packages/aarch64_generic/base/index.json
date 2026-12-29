@@ -89,7 +89,7 @@
     "lucky": "3.5.0-r1",
     "mosdns": "5.3.4-r15",
     "musl-fts": "1.2.7-r1",
-    "netifd": "2026.12.23~58202c3d-r1",
+    "netifd": "2026.12.23~58202c3d-r2",
     "nftables-json": "1.1.7-r1",
     "odhcp6c": "2026.12.11~3f071959-r1",
     "odhcpd-ipv6only": "2026.12.06~2ff11d6b-r1",
@@ -128,9 +128,9 @@
     "uhttpd-mod-ubus": "2026.11.05~93b05e0b-r2",
     "urandom-seed": "3",
     "usign": "2025.10.03~c4c72b1b-r1",
-    "v2ray-geoip": "2026.12.28-r1",
-    "v2ray-geosite": "2026.12.28-r1",
-    "wireguard-tools": "1.0.20260223-r5",
+    "v2ray-geoip": "2026.12.29-r1",
+    "v2ray-geosite": "2026.12.29-r1",
+    "wireguard-tools": "1.0.20260223-r6",
     "zlib": "2.3.3-r2"
   }
 }

@@ -1174,7 +1174,7 @@ Installed-Size: 16451
 Description: The musl-fts package implements the fts(3) functions fts_open, fts_read, fts_children, fts_set and fts_close, which are missing in musl libc.
 
 Package: netifd
-Version: 2026.12.23~58202c3d-r1
+Version: 2026.12.23~58202c3d-r2
 Depends: jshn, libc, libnl-tiny1, libubox20261127, libubus20261123, libuci20250120, libudebug, ubus, ubusd, ucode, ucode-mod-fs, ucode-mod-ubus, ucode-mod-uci, ucode-mod-uloop
 Provides: netifd-any
 Source: feeds/base/network/config/netifd
@@ -1182,7 +1182,7 @@ License: GPL-2.0
 Section: base
 Maintainer: Felix Fietkau <nbd@nbd.name>
 Architecture: x86_64
-Installed-Size: 299647
+Installed-Size: 299677
 Description: OpenWrt Network Interface Configuration Daemon
 
 Package: nftables-json
@@ -1667,7 +1667,7 @@ Installed-Size: 24347
 Description: OpenWrt signature verification utility
 
 Package: v2ray-geoip
-Version: 2026.12.28-r1
+Version: 2026.12.29-r1
 Depends: libc
 Provides: v2ray-geoip-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1680,7 +1680,7 @@ Installed-Size: 288151
 Description: GeoIP List for V2Ray
 
 Package: v2ray-geosite
-Version: 2026.12.28-r1
+Version: 2026.12.29-r1
 Depends: libc
 Provides: v2ray-geosite-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1689,11 +1689,11 @@ Section: net
 URL: https://www.v2fly.org
 Maintainer: sbwml <admin@cooluc.com>
 Architecture: all
-Installed-Size: 12655997
+Installed-Size: 12771659
 Description: Geosite List for V2Ray
 
 Package: wireguard-tools
-Version: 1.0.20260223-r5
+Version: 1.0.20260223-r6
 Depends: kmod-wireguard, libc
 Provides: wireguard-tools-any
 Source: feeds/base/network/utils/wireguard-tools
@@ -1702,7 +1702,7 @@ Section: net
 URL: https://www.wireguard.com
 Maintainer: Jason A. Donenfeld <Jason@zx2c4.com>
 Architecture: x86_64
-Installed-Size: 87622
+Installed-Size: 90582
 Description: WireGuard is a novel VPN that runs inside the Linux Kernel and utilizes state-of-the-art cryptography. It aims to be faster, simpler, leaner, and more useful than IPSec, while avoiding the massive headache. It intends to be considerably more performant than OpenVPN. WireGuard is designed as a general purpose VPN for running on embedded interfaces and super computers alike, fit for many different circumstances. It uses UDP. This package provides the userspace control program for WireGuard, `wg(8)`, a netifd protocol helper, and a re-resolve watchdog script.
 
 Package: zlib
