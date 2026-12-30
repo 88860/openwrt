@@ -508,6 +508,19 @@ Architecture: aarch64_generic
 Installed-Size: 61512
 Description: A full-featured and high-performance event loop that is loosely modelled after libevent, but without its limitations and bugs.
 
+Package: libexif
+Version: 0.6.26-r1
+Depends: libc
+Provides: libexif-any
+Source: feeds/packages/libs/libexif
+License: LGPL-2.1-or-later
+Section: libs
+URL: https://libexif.github.io/
+CPE-ID: cpe:/a:libexif_project:libexif
+Architecture: aarch64_generic
+Installed-Size: 262197
+Description: libexif is a library for parsing, editing, and saving EXIF data. It is intended to replace lots of redundant implementations in command-line utilities and programs with GUIs.
+
 Package: libexpat
 Version: 2.11.0-r1
 Depends: libc
@@ -520,6 +533,35 @@ CPE-ID: cpe:/a:libexpat_project:libexpat
 Architecture: aarch64_generic
 Installed-Size: 143414
 Description: A fast, non-validating, stream-oriented XML parsing library.
+
+Package: libffmpeg-mini
+Version: 9.1-r6
+Depends: libatomic1, libc, libpthread, zlib
+Provides: libffmpeg-mini-any
+Source: feeds/packages/multimedia/ffmpeg
+License: LGPL-2.1-or-later GPL-2.0-or-later LGPL-3.0-or-later GPL-3.0-or-later
+Section: libs
+URL: https://ffmpeg.org/
+CPE-ID: cpe:/a:ffmpeg:ffmpeg
+Maintainer: Mirko Vogt <mirko-openwrt@nanl.de>, Daniel Golle <daniel@makrotopia.org>
+Architecture: aarch64_generic
+Installed-Size: 1738306
+Description: FFmpeg is a a software package that can record, convert and stream digital audio and video in numerous formats. FFmpeg licensing / patent issues are complex. It is the responsibility of the user to understand any requirements in this regard with its usage. See: https://ffmpeg.org/legal.html for further information. Patented codecs and technologies are available when CONFIG_BUILD_PATENTED=y. . This package contains a fixed, minimal set of FFmpeg shared libraries (a small set of decoders and demuxers, file protocol only). It is not configurable; use libffmpeg for anything beyond basic playback.
+
+Package: libflac14
+Version: 1.5.0-r1
+Depends: libc
+Provides: libflac, libflac-any
+Source: feeds/packages/libs/flac
+License: BSD-3-Clause GFDL-1.3-or-later GPL-2.0-or-later
+Section: libs
+URL: https://xiph.org/flac
+ABIVersion: 14
+CPE-ID: cpe:/a:flac_project:flac
+Maintainer: Ted Hess <thess@kitschensync.net>
+Architecture: aarch64_generic
+Installed-Size: 245849
+Description: Free Lossless Audio Codec library
 
 Package: libgd
 Version: 2.3.3-r1
@@ -547,6 +589,20 @@ Maintainer: Nikos Mavrogiannopoulos <nmav@gnutls.org>
 Architecture: aarch64_generic
 Installed-Size: 2418407
 Description: GnuTLS is a secure communications library implementing the SSL, TLS and DTLS protocols and technologies around them. It provides a simple C language application programming interface (API) to access the secure communications protocols as well as APIs to parse and write X.509, PKCS12, OpenPGP and other required structures. It is aimed to be portable and efficient with focus on security and interoperability. This package contains the GnuTLS shared library, needed by other programs.
+
+Package: libid3tag
+Version: 0.16.4-r1
+Depends: libc, zlib
+Provides: libid3tag-any
+Source: feeds/packages/libs/libid3tag
+License: GPL-2.0-or-later
+Section: libs
+URL: https://codeberg.org/tenacityteam/libid3tag
+CPE-ID: cpe:/a:media-libs:libid3tag
+Maintainer: Ted Hess <thess@kitschensync.net>
+Architecture: aarch64_generic
+Installed-Size: 77880
+Description: libid3tag is a library for reading and (eventually) writing ID3 tags, both ID3v1 and the various versions of ID3v2.
 
 Package: libidn2
 Version: 2.3.8-r1
@@ -687,6 +743,20 @@ Architecture: aarch64_generic
 Installed-Size: 180356
 Description: HTTP/2 C Library
 
+Package: libogg0
+Version: 1.3.6-r1
+Depends: libc
+Provides: libogg, libogg-any
+Source: feeds/packages/libs/libogg
+License: BSD-3-Clause
+Section: libs
+URL: https://xiph.org/ogg/
+ABIVersion: 0
+Maintainer: Ted Hess <thess@kitschensync.net>
+Architecture: aarch64_generic
+Installed-Size: 32816
+Description: Ogg project codecs use the Ogg bitstream format to arrange the raw, compressed bitstream into a more robust, useful form. For example, the Ogg bitstream makes seeking, time stamping and error recovery possible, as well as mixing several separate, concurrent media streams into a single physical bitstream.
+
 Package: libparted
 Version: 3.8-r1
 Depends: libblkid1, libc, libuuid1
@@ -822,6 +892,20 @@ Architecture: aarch64_generic
 Installed-Size: 192638
 Description: libuv is a multi-platform support library with a focus on asynchronous I/O. It was primarily developed for use by Node.js, but it's also used by Luvit, Julia, pyuv, and others.
 
+Package: libvorbis
+Version: 1.3.7-r3
+Depends: libc, libogg0
+Provides: libvorbis-any
+Source: feeds/packages/libs/libvorbis
+License: BSD-3-Clause
+Section: libs
+URL: https://xiph.org/vorbis/
+CPE-ID: cpe:/a:xiph.org:libvorbis
+Maintainer: Ted Hess <thess@kitschensync.net>
+Architecture: aarch64_generic
+Installed-Size: 778499
+Description: Vorbis is a general purpose audio and music encoding format contemporary to MPEG-4's AAC and TwinVQ, the next generation beyond MPEG audio layer 3. Unlike the MPEG sponsored formats (and other proprietary formats such as RealAudio G2 and Windows' flavor of the month), the Vorbis CODEC specification belongs to the public domain. All the technical details are published and documented, and any software entity may make full use of the format without license fee, royalty or patent concerns.
+
 Package: libwebp
 Version: 1.6.0-r1
 Depends: libc
@@ -849,6 +933,20 @@ Maintainer: Karl Palsson <karlp@etactica.com>
 Architecture: aarch64_generic
 Installed-Size: 1302637
 Description: libwebsockets (Full - OpenSSL, libuv, plugins, CGI)
+
+Package: minidlna
+Version: 1.3.3-r5
+Depends: libc, libexif, libffmpeg-mini, libflac14, libid3tag, libjpeg, libpthread, libsqlite3-0, libvorbis
+Provides: minidlna-any
+Source: feeds/packages/multimedia/minidlna
+License: GPL-2.0-or-later BSD-3-Clause
+Section: multimedia
+URL: https://minidlna.sourceforge.net/
+CPE-ID: cpe:/a:readymedia_project:readymedia
+Maintainer: Alexandru Ardelean <ardeleanalex@gmail.com>
+Architecture: aarch64_generic
+Installed-Size: 298289
+Description: MiniDLNA (aka ReadyDLNA) is server software with the aim of being fully compliant with DLNA/UPnP-AV clients.
 
 Package: miniupnpd-nftables
 Version: 2.3.11-r1
@@ -959,7 +1057,7 @@ Installed-Size: 149010513
 Description: A file list program that supports multiple storage, and supports web browsing and webdav, powered by gin and Solidjs, fork of AList.
 
 Package: openssh-client
-Version: 10.6_p2-r3
+Version: 10.7_p2-r1
 Depends: libc, libopenssl3, zlib
 Provides: openssh-client-any
 Source: feeds/packages/net/openssh
@@ -969,11 +1067,11 @@ URL: https://www.openssh.com/
 CPE-ID: cpe:/a:openbsd:openssh
 Maintainer: John Audia <therealgraysky@proton.me>
 Architecture: aarch64_generic
-Installed-Size: 1207093
+Installed-Size: 1284917
 Description: OpenSSH client.
 
 Package: openssh-keygen
-Version: 10.6_p2-r3
+Version: 10.7_p2-r1
 Depends: libc, libopenssl3, zlib
 Provides: openssh-keygen-any
 Source: feeds/packages/net/openssh
@@ -983,11 +1081,11 @@ URL: https://www.openssh.com/
 CPE-ID: cpe:/a:openbsd:openssh
 Maintainer: John Audia <therealgraysky@proton.me>
 Architecture: aarch64_generic
-Installed-Size: 561473
+Installed-Size: 631129
 Description: OpenSSH keygen.
 
 Package: openssh-server
-Version: 10.6_p2-r3
+Version: 10.7_p2-r1
 Depends: libc, libopenssl3, openssh-keygen, zlib
 Provides: openssh-server-any
 Source: feeds/packages/net/openssh
@@ -997,11 +1095,11 @@ URL: https://www.openssh.com/
 CPE-ID: cpe:/a:openbsd:openssh
 Maintainer: John Audia <therealgraysky@proton.me>
 Architecture: aarch64_generic
-Installed-Size: 2650023
+Installed-Size: 2846714
 Description: OpenSSH server.
 
 Package: openssh-sftp-server
-Version: 10.6_p2-r3
+Version: 10.7_p2-r1
 Depends: libc
 Provides: openssh-sftp-server-any
 Source: feeds/packages/net/openssh
@@ -1011,7 +1109,7 @@ URL: https://www.openssh.com/
 CPE-ID: cpe:/a:openbsd:openssh
 Maintainer: John Audia <therealgraysky@proton.me>
 Architecture: aarch64_generic
-Installed-Size: 163915
+Installed-Size: 172107
 Description: OpenSSH SFTP server.
 
 Package: parted
@@ -1041,7 +1139,7 @@ Installed-Size: 257527
 Description: This service enables policy-based routing for WAN interfaces and various VPN tunnels. This version supports OpenWrt (23.05 and newer) with firewall4/nft.
 
 Package: rsync
-Version: 3.5.2-r2
+Version: 3.5.3-r1
 Depends: libacl, libattr, libc, libpopt0, zlib
 Provides: rsync-any
 Source: feeds/packages/net/rsync
@@ -1051,7 +1149,7 @@ URL: https://rsync.samba.org/
 CPE-ID: cpe:/a:samba:rsync
 Maintainer: Maxim Storchak <m.storchak@gmail.com>
 Architecture: aarch64_generic
-Installed-Size: 559959
+Installed-Size: 634375
 Description: rsync is a program that allows files to be copied to and from remote machines in much the same way as rcp. It has many more options than rcp, and uses the rsync remote-update protocol to greatly speed up file transfers when the destination file already exists. The rsync remote-update protocol allows rsync to transfer just the differences between two sets of files across the network link.
 
 Package: samba4-libs
@@ -1135,9 +1233,9 @@ Installed-Size: 67157
 Description: A set of scripts that does simple SQM configuration.
 
 Package: tailscale
-Version: 1.106.5-r1
+Version: 1.106.7-r1
 Depends: ca-bundle, kmod-tun, libc
-Provides: tailscale-any, tailscaled=1.106.5-r1
+Provides: tailscale-any, tailscaled=1.106.7-r1
 Source: feeds/packages/net/tailscale
 License: BSD-3-Clause
 Section: net
@@ -1145,7 +1243,7 @@ URL: https://tailscale.com
 CPE-ID: cpe:/a:tailscale:tailscale
 Maintainer: Zephyr Lykos <self@mochaa.ws>, Sandro Jäckel <sandro.jaeckel@gmail.com>
 Architecture: aarch64_generic
-Installed-Size: 28194340
+Installed-Size: 28194372
 Description: It creates a secure network between your servers, computers, and cloud instances. Even when separated by firewalls or subnets.
 
 Package: tmux
