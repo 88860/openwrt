@@ -86,16 +86,16 @@ Installed-Size: 12495789
 Description: A simple and easy-to-use IP binding domain name tool that supports IPV4 and IPV6.
 
 Package: dnsmasq-full
-Version: 2.93-r28
+Version: 2.93-r29
 Depends: libc, libnetfilter-conntrack3, libnettle8, libubus20261123, nftables-json
-Provides: dnsmasq=2.93-r28, dnsmasq-full-any
+Provides: dnsmasq=2.93-r29, dnsmasq-full-any
 Source: feeds/base/network/services/dnsmasq
 License: GPL-2.0
 Section: net
 URL: http://www.thekelleys.org.uk/dnsmasq/
 CPE-ID: cpe:/a:thekelleys:dnsmasq
 Architecture: x86_64
-Installed-Size: 562146
+Installed-Size: 563070
 Description: It is intended to provide coupled DNS and DHCP service to a LAN. This is a fully configurable variant with DHCPv4, DHCPv6, DNSSEC, Authoritative DNS and nftset, Conntrack support & NO_ID enabled by default.
 
 Package: e2fsprogs
@@ -846,7 +846,7 @@ Installed-Size: 28697
 Description: HTTP/1.1 client library
 
 Package: libucode20261009
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, libjson-c5
 Provides: libucode, libucode-any
 Source: feeds/base/utils/ucode
@@ -1520,18 +1520,18 @@ Installed-Size: 24720
 Description: Tiny wget replacement using libuclient
 
 Package: ucode
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, libucode20261009
 Provides: ucode-any
 Source: feeds/base/utils/ucode
 License: ISC
 Section: lang
 Architecture: x86_64
-Installed-Size: 69067
+Installed-Size: 23989
 Description: ucode is a tiny script interpreter featuring an ECMAScript oriented script language and Jinja-inspired templating.
 
 Package: ucode-mod-digest
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, ucode
 Provides: ucode-mod-digest-any
 Source: feeds/base/utils/ucode
@@ -1542,7 +1542,7 @@ Installed-Size: 53306
 Description: The digest module allows ucode scripts to use libmd digests.
 
 Package: ucode-mod-fs
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, ucode
 Provides: ucode-mod-fs-any
 Source: feeds/base/utils/ucode
@@ -1553,7 +1553,7 @@ Installed-Size: 32791
 Description: The filesystem plugin module allows interaction with the local file system.
 
 Package: ucode-mod-log
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, libubox20261127, ucode
 Provides: ucode-mod-log-any
 Source: feeds/base/utils/ucode
@@ -1564,7 +1564,7 @@ Installed-Size: 12312
 Description: The log plugin module provides access to the syslog and libubox ulog APIs.
 
 Package: ucode-mod-math
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, ucode
 Provides: ucode-mod-math-any
 Source: feeds/base/utils/ucode
@@ -1575,7 +1575,7 @@ Installed-Size: 20505
 Description: The math plugin provides access to various <math.h> procedures.
 
 Package: ucode-mod-socket
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, ucode
 Provides: ucode-mod-socket-any
 Source: feeds/base/utils/ucode
@@ -1586,7 +1586,7 @@ Installed-Size: 57906
 Description: The socket plugin provides access to IPv4
 
 Package: ucode-mod-ubus
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libblobmsg-json20261127, libc, libubus20261123, ucode
 Provides: ucode-mod-ubus-any
 Source: feeds/base/utils/ucode
@@ -1597,7 +1597,7 @@ Installed-Size: 40985
 Description: The ubus module allows ucode template scripts to enumerate and invoke ubus procedures.
 
 Package: ucode-mod-uci
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, libuci20250120, ucode
 Provides: ucode-mod-uci-any
 Source: feeds/base/utils/ucode
@@ -1608,7 +1608,7 @@ Installed-Size: 20584
 Description: The uci module allows templates to read and modify uci configuration.
 
 Package: ucode-mod-uloop
-Version: 2026.12.13~fda347dd-r1
+Version: 2026.12.13~fda347dd-r2
 Depends: libc, libubox20261127, ucode
 Provides: ucode-mod-uloop-any
 Source: feeds/base/utils/ucode
@@ -1667,7 +1667,7 @@ Installed-Size: 24347
 Description: OpenWrt signature verification utility
 
 Package: v2ray-geoip
-Version: 2026.12.31-r1
+Version: 2027.01.01-r1
 Depends: libc
 Provides: v2ray-geoip-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1680,7 +1680,7 @@ Installed-Size: 288251
 Description: GeoIP List for V2Ray
 
 Package: v2ray-geosite
-Version: 2026.12.31-r1
+Version: 2027.01.01-r1
 Depends: libc
 Provides: v2ray-geosite-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1689,7 +1689,7 @@ Section: net
 URL: https://www.v2fly.org
 Maintainer: sbwml <admin@cooluc.com>
 Architecture: all
-Installed-Size: 12793347
+Installed-Size: 12809969
 Description: Geosite List for V2Ray
 
 Package: wireguard-tools
