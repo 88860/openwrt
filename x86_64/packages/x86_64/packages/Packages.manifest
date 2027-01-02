@@ -49,7 +49,7 @@ URL: https://aria2.github.io/
 CPE-ID: cpe:/a:aria2_project:aria2
 Maintainer: Imre Kaloz <kaloz@openwrt.org>, Hsing-Wang Liao <kuoruan@gmail.com>
 Architecture: x86_64
-Installed-Size: 2071047
+Installed-Size: 2071032
 Description: aria2 is a lightweight multi-protocol & multi-source command-line download utility
 
 Package: aria2-openssl
@@ -240,15 +240,15 @@ Installed-Size: 335131
 Description: Simple interprocess messaging system (daemon)
 
 Package: ddns-scripts
-Version: 2.8.7-r6
+Version: 2.8.7-r7
 Depends: curl, ip, libc, openssl-util, resolveip
 Provides: ddns-scripts-any
 Source: feeds/packages/net/ddns-scripts
-License: GPL-2.0
+License: GPL-2.0-only
 Section: net
 Architecture: all
-Installed-Size: 111399
-Description: Dynamic DNS Client scripts (with IPv6 support) A highly configurable set of scripts for doing dynamic dns updates. - IPv6 support - DNS server support - Glue Record support (require BIND host or KNOT host) - DNS requests via TCP - Proxy server support - log file support - support to run once Version: 2.8.7-6 Info : https://openwrt.org/docs/guide-user/services/ddns/client
+Installed-Size: 111293
+Description: Dynamic DNS Client scripts (with IPv6 support) A highly configurable set of scripts for doing dynamic dns updates. - IPv6 support - DNS server support - Glue Record support (require BIND host or KNOT host) - DNS requests via TCP - Proxy server support - log file support - support to run once Version: 2.8.7-7 Info : https://openwrt.org/docs/guide-user/services/ddns/client
 
 Package: docker
 Version: 29.6.1-r1
@@ -318,10 +318,11 @@ Installed-Size: 63930
 Description: ldns includes the drill tool, which is much like dig from BIND. It was designed with DNSSEC in mind and should be a useful debugging/query tool for DNSSEC.
 
 Package: etherwake
-Version: 1.09-r5
+Version: 1.09-r6
 Depends: libc
 Provides: etherwake-any
 Source: feeds/packages/net/etherwake
+License: GPL-2.0-or-later
 Section: net
 URL: https://ftp.debian.org/debian/pool/main/e/etherwake
 Maintainer: Peter Wagner <tripolar@gmx.at>
@@ -1112,11 +1113,11 @@ Installed-Size: 107985
 Description: Full screen ncurses traceroute tool Without JSON
 
 Package: mwan3
-Version: 2.12.5-r1
+Version: 2.12.5-r2
 Depends: ip, ip6tables, ipset, iptables, iptables-mod-conntrack-extra, iptables-mod-ipopt, jshn, libc, rpcd-mod-ucode
 Provides: mwan3-any
 Source: feeds/packages/net/mwan3
-License: GPL-2.0
+License: GPL-2.0-only
 Section: net
 Maintainer: Florian Eckert <fe@dev.tdt.de>
 Architecture: all

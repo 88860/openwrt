@@ -95,7 +95,7 @@ Section: net
 URL: http://www.thekelleys.org.uk/dnsmasq/
 CPE-ID: cpe:/a:thekelleys:dnsmasq
 Architecture: x86_64
-Installed-Size: 563070
+Installed-Size: 563754
 Description: It is intended to provide coupled DNS and DHCP service to a LAN. This is a fully configurable variant with DHCPv4, DHCPv6, DNSSEC, Authoritative DNS and nftset, Conntrack support & NO_ID enabled by default.
 
 Package: e2fsprogs
@@ -1667,7 +1667,7 @@ Installed-Size: 24347
 Description: OpenWrt signature verification utility
 
 Package: v2ray-geoip
-Version: 2027.01.01-r1
+Version: 2027.01.02-r1
 Depends: libc
 Provides: v2ray-geoip-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1680,7 +1680,7 @@ Installed-Size: 288251
 Description: GeoIP List for V2Ray
 
 Package: v2ray-geosite
-Version: 2027.01.01-r1
+Version: 2027.01.02-r1
 Depends: libc
 Provides: v2ray-geosite-any
 Source: feeds/base/extra/v2ray-geodata
@@ -1689,7 +1689,7 @@ Section: net
 URL: https://www.v2fly.org
 Maintainer: sbwml <admin@cooluc.com>
 Architecture: all
-Installed-Size: 12809969
+Installed-Size: 12819032
 Description: Geosite List for V2Ray
 
 Package: wireguard-tools
